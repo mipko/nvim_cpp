@@ -75,7 +75,9 @@ def exercise(base, run, prior, cache):
             return {p:(p.stat().st_mtime_ns,p.read_bytes()) for p in paths if p.exists()}
 
         def call(*flags, exe=run, status=0, override=None, keys=None):
-            cmd = ["bash",exe,*custom,*flags]
+            # Integrity checks inspect only the archive, before layout parsing.
+            destination = [] if flags == ("--check",) else custom
+            cmd = ["bash",exe,*destination,*flags]
             if keys:
                 return keyboard(cmd, env, keys)
             r = sp.run(cmd, cwd=home, env={**env, **(override or {})}, stdin=sp.DEVNULL,
