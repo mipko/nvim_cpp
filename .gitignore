@@ -1,0 +1,40 @@
+*.swp
+*.swo
+*.bak
+*~
+.DS_Store
+
+__pycache__/
+*.pyc
+
+.cache/
+.local/
+.undo/
+
+perf.data
+perf.data.old
+
+# Neovim fallback log when the state directory is unavailable
+/nvim.log
+
+# Local installer candidates and disposable validation images
+/dist/
+
+# Local diagnostics, source caches, archives and recovery data
+*.bundle
+*.run
+*.tar.gz
+*.zip
+*.core
+*.dmp
+*.log
+*.pem
+*.key
+.env
+.env.*
+/reports/
+/build/
+/compile_commands.json
+/.project.json
+/.clangd
+/CMakeUserPresets.json

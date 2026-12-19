@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "platforms": {
+    "debian": ["apt", "13"],
+    "ubuntu": ["apt", "24.04", "26.04"],
+    "linuxmint": ["apt", "22", "22.1", "22.2", "22.3", "23"],
+    "arch": ["pacman", "rolling"],
+    "cachyos": ["pacman", "rolling"],
+    "manjaro": ["pacman", "rolling"],
+    "fedora": ["dnf", "44", "45"],
+    "opensuse-leap": ["zypper", "16.0"],
+    "opensuse-tumbleweed": ["zypper", "rolling"]
+  },
+  "providers": {
+    "apt": {"clang++":"clang","clangd":"clangd","clang-format":"clang-format","clang-tidy":"clang-tidy","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"g++","ninja":"ninja-build","git":"git","certs":"ca-certificates"},
+    "pacman": {"clang++":"clang","clangd":"clang","clang-format":"clang","clang-tidy":"clang","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc","ninja":"ninja","git":"git","certs":"ca-certificates"},
+    "dnf": {"clang++":"clang","clangd":"clang-tools-extra","clang-format":"clang-tools-extra","clang-tidy":"clang-tools-extra","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc-c++","ninja":"ninja-build","git":"git-core","certs":"ca-certificates"},
+    "zypper": {"clang++":"clang","clangd":"clang-tools","clang-format":"clang","clang-tidy":"clang-tools","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc-c++","ninja":"ninja","git":"git-core","certs":"ca-certificates"}
+  }
+}

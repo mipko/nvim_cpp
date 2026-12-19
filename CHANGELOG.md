@@ -1,0 +1,12 @@
+# Changelog
+
+## v1.2.0-rc.1 — first public release candidate
+
+- Edit and navigate CMake projects with clangd, completion, a pinned project explorer and separate project tabs.
+- Configure presets or build directories and select build and launch targets independently.
+- Save relevant files before build, run, debug or CTest with a persistent opt-in preference.
+- Inspect paused LLDB frames, edit writable Watches with readback and browse memory on supported adapters.
+- Use Clang sanitizers, clang-tidy, LLVM analysis, Google Benchmark and perf from the editor.
+- Install alongside regular Neovim on Linux x86-64 with pinned dependencies, offline cache support, rollback and recovery.
+
+The candidate includes fixes for Watch assignments, debug program output and opening tree entries in the central source pane. See the [release notes](RELEASE_NOTES.md) for limitations.

@@ -1,0 +1,26 @@
+Neovim C++ IDE | Linux x86_64 glibc
+Usage: bash installer.run [action] [options]
+  --help  --info  --version   metadata only
+  --check                     verify embedded payload and inventory
+  --extract-only [DIR]        extract into a new directory (.run only)
+  --plan, --dry-run           preview without persistent writes
+  --status, --doctor          inspect paths, versions and installed hashes
+  --prepare-cache             fetch pinned inputs including the editor
+  --offline [--cache DIR]     use verified files only, no network
+  --no-sudo                   user only (default)
+  --install-system-deps       allow named native package operations
+  --yes                       approve printed plan, never generic replacement
+  --non-interactive           never ask, requires --yes for changes
+  --upgrade                   install a newer managed candidate
+  --repair                    rebuild this revision and retain prior files
+  --rollback [--version VER]  validate and restore a previous slot
+  --recover                   finish an interrupted activation
+  --uninstall                 remove active owned files, keep user state
+  --import-save-setting       separately copy the old save preference (TTY)
+Examples
+  bash installer.run --dry-run
+  bash installer.run --no-sudo --yes
+  bash installer.run --offline --cache /media/cache --yes
+Exit 0 success or plan, 1 blocked/conflict, 2 usage, 3 integrity,
+4 prerequisites, 5 download/build/verification, 6 busy, 130/143 interrupted.
+Run the resulting ~/.local/bin/nvim-cpp alongside ordinary nvim.
