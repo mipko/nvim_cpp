@@ -86,7 +86,12 @@ def main():
         return
     with tempfile.TemporaryDirectory(prefix="cpp-installer-") as tmp:
         write_tree(Path(tmp), files)
-        proc = subprocess.Popen(["/bin/bash", tmp+"/install.sh", *args])
+        try:
+            caller = Path(f"/proc/{os.getppid()}/exe").readlink().name
+        except OSError:
+            caller = ""
+        proc = subprocess.Popen(["/bin/bash", tmp+"/install.sh", *args],
+                                env=dict(os.environ, _NVIM_CPP_CALLER=caller))
         try:
             code = proc.wait()
         except BaseException:

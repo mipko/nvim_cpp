@@ -15,7 +15,7 @@ APP = "nvim-cpp-ide"
 
 
 def safe(path, directory=True):
-    check(path.is_absolute() and not any(c in str(path) for c in "\n\r\0:,") and path.resolve()==path,
+    check(path.is_absolute() and str(path).isprintable() and not any(c in str(path) for c in ":,") and path.resolve()==path,
           f"Use an absolute canonical path without links, colon or comma: {path}")
     for p in [path, *path.parents]:
         if not os.path.lexists(p):
@@ -66,13 +66,14 @@ def inventory(root):
 
 
 class Layout:
-    def __init__(self):
+    def __init__(self, bin_dir=None):
         home = Path(os.environ["HOME"])
         safe(home)
         self.env = {k:os.environ.get("XDG_"+k+"_HOME") or str(home/v) for k,v in
                     dict(CONFIG=".config",DATA=".local/share",STATE=".local/state",CACHE=".cache").items()}
         self.link = Path(self.env["CONFIG"])/APP
-        self.launch = home/".local/bin/nvim-cpp"
+        self.default_bin = home/".local/bin"
+        self.launch = (bin_dir or self.default_bin)/"nvim-cpp"
         self.data = Path(self.env["DATA"])/APP
         self.state = Path(self.env["STATE"])/APP
         self.cache = Path(self.env["CACHE"])/APP/"sources-v1"
@@ -85,6 +86,8 @@ class Layout:
     def validate(self):
         for path in (self.launch.parent,self.link.parent,self.store,self.cache,self.state):
             safe(path)
+        check(not any(self.launch.is_relative_to(root) for root in (self.link,self.store,self.state,self.cache)),
+              "Keep the launcher outside managed directories")
         check(self.link not in (self.data,self.state,self.cache.parent), "Use separate XDG configuration and data roots")
         if self.guard:
             st = self.store.stat()
@@ -113,6 +116,10 @@ exec "$NVIM_CPP_ROOT/bin/nvim" "$@"
         else:
             check(not self.store.exists() or not any(self.store.iterdir()), "Unrecognized installer directory")
             db = dict(schema=1,xdg=self.env,home=os.environ["HOME"],slots={},history=[],active=None)
+        if db["active"] or self.journal.exists():
+            check(db.get("bin",str(self.default_bin))==str(self.launch.parent),
+                  "Launcher directory changed. Repeat the original --bin-dir.")
+        db["bin"] = str(self.launch.parent)
         self.records = db
         self.active = db["active"]
         for key in db["slots"]:

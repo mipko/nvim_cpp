@@ -9,7 +9,10 @@ Usage: bash installer.run [action] [options]
   --offline [--cache DIR]     use verified files only, no network
   --no-sudo                   user only (default)
   --install-system-deps       allow named native package operations
-  --yes                       approve printed plan, never generic replacement
+  --yes                       approve installation only, no PATH consent
+  --add-to-path               allow persistent PATH setup and shell startup checks
+  --shell fish|bash|zsh       override shell detection
+  --bin-dir DIR               absolute launcher directory, repeat for maintenance
   --non-interactive           never ask, requires --yes for changes
   --upgrade                   install a newer managed candidate
   --repair                    rebuild this revision and retain prior files
@@ -22,5 +25,5 @@ Examples
   bash installer.run --no-sudo --yes
   bash installer.run --offline --cache /media/cache --yes
 Exit 0 success or plan, 1 blocked/conflict, 2 usage, 3 integrity,
-4 prerequisites, 5 download/build/verification, 6 busy, 130/143 interrupted.
+4 prerequisites, 5 download/build/verification, 6 busy, 7 PATH setup failed after activation, 130/143 interrupted.
 Run the resulting ~/.local/bin/nvim-cpp alongside ordinary nvim.

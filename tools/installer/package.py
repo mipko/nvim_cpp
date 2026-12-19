@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-RC = "1.2.0-rc.1"
+RC = "1.2.0-rc.2"
 SCREENS = ["docs/screenshots/"+n+".png" for n in (
     "development", "debugger", "memory", "runtime", "project", "unsaved", "console", "installer")]
 FILES = [".gitignore", "LICENSE", "THIRD_PARTY.md", "ARCHITECTURE.md", "CHANGELOG.md", "CONTRIBUTING.md",

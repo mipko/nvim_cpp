@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0-rc.2
+
+- Verify launcher lookup and offer optional PATH setup for Fish, Bash and Zsh.
+- Support custom launcher directories, detect conflicts and verify new shell sessions.
+
 ## v1.2.0-rc.1 — first public release candidate
 
 - Edit and navigate CMake projects with clangd, completion, a pinned project explorer and separate project tabs.

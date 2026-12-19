@@ -18,6 +18,7 @@ import deps
 from deps import check
 from lifecycle import Layout, safe, mkdir, regular, write, atomic, inventory
 import package
+import shell_path
 from smoke import smoke
 
 HELP = (HERE/"help.txt").read_text()
@@ -49,10 +50,15 @@ def args():
     parser.set_defaults(action="install")
     parser.add_argument("--version")
     parser.add_argument("--cache",type=Path)
+    parser.add_argument("--bin-dir",type=Path)
+    parser.add_argument("--shell",choices=("fish","bash","zsh"))
+    parser.add_argument("--add-to-path",action="store_true")
     parser.add_argument("--dry-run","--plan",action="store_true")
     for name in ("yes","offline","no-sudo","install-system-deps","non-interactive"):
         parser.add_argument("--"+name,action="store_true")
     a = parser.parse_args()
+    if a.add_to_path and a.action not in ("install","upgrade","repair"):
+        error("--add-to-path requires install, upgrade or repair")
     if a.version and a.action!="rollback":
         error("--version VERSION requires --rollback")
     if a.install_system_deps and (a.no_sudo or a.offline or a.action not in ("install","upgrade","repair")):
@@ -131,9 +137,6 @@ def install(layout, files, meta, cache, paths, versions, entries, emit):
         slot.rename(dest)
     layout.switch(key,record)
     emit("OK","Installation complete  "+meta["version"]+"  "+meta["commit"])
-    emit("OK","Start  "+shlex.quote(str(layout.launch))+" /path/to/project")
-    if str(layout.launch.parent) not in os.get_exec_path():
-        emit("i","Launcher directory is outside PATH. Use the full command above.")
 
 
 def migrate(layout,a):
@@ -157,6 +160,15 @@ def migrate(layout,a):
         emit("OK","Preference copied. Original unchanged.")
 
 
+def finish(layout,a):
+    layout.check_activation(layout.active)
+    if not os.access(layout.launch, os.X_OK):
+        emit("X","IDE installed but launcher is not executable: "+str(layout.launch))
+        sys.exit(5)
+    if not shell_path.complete(layout, a, TTY, COLOR):
+        sys.exit(7)
+
+
 def main():
     global code
     if sys.argv[1:] in (["--help"],["-h"]):
@@ -173,7 +185,7 @@ def main():
     action = a.action
     code = 1
     check(os.geteuid()!=0,"Run under an ordinary account")
-    layout = Layout()
+    layout = Layout(a.bin_dir)
     layout.load()
     if action=="recover" or layout.pending:
         check(layout.pending and action=="recover","Pending transaction requires --recover, or no transaction exists")
@@ -247,7 +259,9 @@ def main():
             same = current["commit"]==meta["commit"] and current["version"]==meta["version"]
             if same and action!="repair":
                 layout.verified(active)
-                emit("OK","Already installed. No changes.")
+                emit("OK","Already installed. Verified active version.")
+                if not a.dry_run:
+                    finish(layout,a)
                 return
             check((action=="repair" and same) or (action=="upgrade" and not same and meta["epoch"]>=current["epoch"]),
                   "Use --upgrade for a newer candidate, --rollback for older versions, or --repair with the same revision.")
@@ -295,6 +309,8 @@ def main():
     emit("i","System changes  "+("explicit package installation" if a.install_system_deps and native else "none"))
     if action!="prepare-cache":
         emit("i","Build native components, verify C++ and Neovim, then activate")
+        if a.add_to_path:
+            emit("i","PATH setup and startup checks requested for "+shell_path.detect(a.shell))
     if blocked:
         for line in blocked:
             emit("!",line)
@@ -328,6 +344,7 @@ def main():
         atomic(layout.store/"last-install.json",dict(schema=1,commit=meta["commit"],action=action,verified=True))
     except OSError:
         emit("!","Could not write summary. See receipts.json")
+    finish(layout,a)
 
 
 if __name__=="__main__":

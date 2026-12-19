@@ -19,6 +19,6 @@ The runner uses isolated Neovim processes, temporary state and disposable projec
 
 On clean main, `bash tools/make-release.sh --candidate` makes a development build with the short commit in the version. Maintainers use `bash tools/make-release.sh --rc` for the prerelease version defined in `tools/installer/package.py` before tagging. To rebuild the tagged release use `bash tools/make-release.sh v1.2.0-rc.1 /absolute/fresh/output`. Verify the generated manifest commit and hashes, then install the actual wrapper in a disposable account or isolated HOME. Keep artifacts outside version control.
 
-With a prepared cache and two reviewed installers, `python3 -IB tools/test-installer.py NEW.run PRIOR.run CACHE` exercises cross-version activation, rollback and failure handling. Never run test installers against a personal configuration.
+With a prepared cache and two reviewed installers, `python3 -IB tools/test-installer.py NEW.run PRIOR.run CACHE` exercises cross-version activation, rollback and failure handling. Run `python3 -IB tools/test-installer-path.py NEW.run PRIOR.run CACHE` with Fish, Bash and Zsh installed for PATH01 through PATH10. Never run test installers against a personal configuration.
 
 Submit a small pull request explaining the behavior, risks and test results. Include only material you have the right to contribute under the [project license](LICENSE). Identify third-party changes and preserve upstream notices.

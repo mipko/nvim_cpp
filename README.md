@@ -2,7 +2,7 @@
 
 A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DAP. Edit a translation unit, follow a diagnostic, step into a call and inspect generated code in the same terminal. The launcher keeps the IDE separate from your regular Neovim setup.
 
-**v1.2.0-rc.1** is the first public release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
+**v1.2.0-rc.2** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
 
 ![SignalLab in the installed IDE with Project Structure, clangd inlay hints and the active CMake preset](docs/screenshots/development.png)
 
@@ -10,17 +10,19 @@ A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DA
 
 ## Quick start
 
-Download all five assets from the [release candidate](https://github.com/mipko/nvim_cpp/releases/tag/v1.2.0-rc.1) into an empty directory. Check their origin before running the installer. SHA-256 checks detect changed bytes. The release is unsigned.
+Place all five [release candidate](https://github.com/mipko/nvim_cpp/releases) assets into an empty directory. Check their origin before running the installer. SHA-256 checks detect changed bytes. The release is unsigned.
 
 ```bash
 sha256sum -c SHA256SUMS
-file=nvim-cpp-ide-1.2.0-rc.1-linux-x86_64.run
+file=nvim-cpp-ide-1.2.0-rc.2-linux-x86_64.run
 bash "$file" --check
 bash "$file" --plan
 bash "$file" --no-sudo
 bash "$file" --doctor
 "$HOME/.local/bin/nvim-cpp" /path/to/project
 ```
+
+Choose **Add to PATH** for Fish, Bash or Zsh, then open a new terminal and run `nvim-cpp`. **Skip** keeps the full path shown above. See [PATH setup](docs/INSTALL.md#launch-from-any-directory) for automation.
 
 Run as your regular user. Review the plan, install any missing system tools and repeat the check. The installer stages a separate application, verifies startup and compiler probes, then activates it. A directory opens its top-level CMake file. You can pass a source file instead.
 

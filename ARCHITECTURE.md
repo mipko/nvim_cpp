@@ -23,3 +23,7 @@ LLDB-DAP sessions use nvim-dap. The modules in `lua/core/debug` bind watches, ed
 `tools/make-release.sh` exports Git blobs through `tools/installer/package.py`. The gzip source archive is also the wrapper payload. A generated manifest binds every exported source path to a digest and records the revision. `bootstrap.py` checks the compressed data, bounded regular-file archive and manifest before extraction. This integrity check does not authenticate the enclosing shell script.
 
 The installer checks dependencies, verifies pinned downloads, builds native components and runs smoke tests in a staged slot before activation. Backup slots and receipts support rollback. The configuration link can be switched atomically. The link, launcher and receipt are separate writes with recovery for interrupted transitions. See [installation](docs/INSTALL.md) for operational limits.
+
+## Launcher discovery
+
+After activation or a verified same-version install, `tools/installer/shell_path.py` compares PATH lookup with the managed executable. A separate opt-in allows shell startup probes and guarded user-level edits under the installer lock. The launcher directory is bound to the receipt. Legacy receipts use the default directory. Shell changes have their own verification and failure result outside the activation journal. Maintenance retains the shared directory. See [installation](docs/INSTALL.md#launch-from-any-directory).

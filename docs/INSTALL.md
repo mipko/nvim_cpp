@@ -16,6 +16,22 @@ bash "$file" --no-sudo
 
 Use a directory containing just one candidate. The full launcher path also works in fish. No shell edits, global alternatives, perf settings or Git checkout changes are required. A single CMake directory opens its CMakeLists.txt. Files and Neovim options pass through to the editor. Run `bash "$file" --extract-only review` for verified source extraction into a new directory. The matching source tarball contains that same tree. From verified extracted source use `bash install.sh --plan`, then `bash install.sh`. A development checkout installs the tracked HEAD snapshot. See [reproducible packaging](../CONTRIBUTING.md#packaging) for building from Git. The archive includes the tests and license files. It excludes Git history and workstation state.
 
+## Launch from any directory
+
+The installer checks the executable at `$HOME/.local/bin/nvim-cpp` and the first matching command on PATH. To use a different launcher directory, pass `--bin-dir "/absolute/path with spaces"` and repeat it for maintenance. Keep the same HOME and XDG paths. An already accessible launcher needs no PATH edits.
+
+Choose **Add to PATH** with Tab or the arrow keys and Enter. **Skip** is the default. In plain text, answer `y` to opt in. After a successful check, open a new terminal and run `nvim-cpp`. The installer cannot update its parent shell. If you skip, use the printed full path or copy the one-session command. You can run the same installer again to opt in.
+
+For unattended setup, use `bash "$file" --non-interactive --yes --add-to-path`. The PATH option grants separate consent to run your shell startup files and persist the directory if needed. Review those files first, since they can run commands. `--yes` alone skips this step. Preview and integrity checks never run it. The installer uses the calling shell on a terminal when recognized, then SHELL or the account login shell. Use `--shell fish`, `--shell bash` or `--shell zsh` to override detection.
+
+- Fish uses `fish_add_path --append --path` in a dedicated `conf.d/nvim-cpp-path.fish` under the Fish configuration directory. Each new session applies it, including when universal variables are disabled.
+- Bash checks interactive and login sessions. It appends a guarded export to `~/.bashrc` if needed. If login still needs it, the first existing file among `~/.bash_profile`, `~/.bash_login` and `~/.profile` gets the same guard. With no profile, it creates `~/.profile`.
+- Zsh uses the interactive `.zshrc` under ZDOTDIR or HOME. All three shells retain existing command precedence.
+
+Startup checks look for conflicting executables, aliases and functions before adding the directory and verify command resolution in fresh sessions afterward. A child process cannot inspect private aliases in the current terminal. Check `type -a nvim-cpp` there. Resolve conflicts manually or run the full launcher path. Unsupported shells require manual setup.
+
+A PATH error leaves the installed IDE available. Inspect any reported startup file before retrying. The installer refuses linked or unsafe edit targets. It reverses failed appends only when the exact edited file still matches. Shell startup side effects, concurrent edits and interruptions can require manual review. Rollback and uninstall leave shared PATH settings and the directory intact.
+
 ## Consent and dependencies
 
 Online setup requires HTTPS access to GitHub, its release asset hosts and codeload.github.com for pinned dependencies. The optional elevated system-package path has not been tested end to end. The default user-local path requires preinstalled system tools.
@@ -71,4 +87,4 @@ The launcher fixes NVIM_APPNAME=nvim-cpp-ide and the installation's XDG roots fo
 
 Activation uses a directory lock and an atomic link replacement for upgrades. The launcher, receipt and link are separate writes. A crash can leave staging files or a retained slot. Inspect the reported paths and preserve the store before recovery. Never delete arbitrary XDG directories. System package transactions, power loss and simultaneous changes by the same account cannot be made atomic by this installer.
 
-Exit codes are 0 for success or preview, 1 for conflicts or refusal, 2 for usage, 3 for payload or extraction failure, 4 for prerequisites, 5 for staging, download or smoke failure, 6 for a busy lock and 130 or 143 for interruption.
+Exit codes are 0 for success or preview, 1 for conflicts or refusal, 2 for usage, 3 for payload or extraction failure, 4 for prerequisites, 5 for staging, download or smoke failure, 6 for a busy lock, 7 for a PATH conflict or failed setup after installation and 130 or 143 for interruption.
