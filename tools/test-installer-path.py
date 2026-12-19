@@ -57,7 +57,7 @@ def exercise(base, run, prior, cache):
         zdot = config/"zsh home"
         env["ZDOTDIR"] = str(zdot)
         rc = dict(fish=config/"fish/config.fish", bash=home/".bashrc", zsh=zdot/".zshrc")[shell]
-        rc.parent.mkdir(parents=True)
+        rc.parent.mkdir(parents=True, exist_ok=True)
         original = b"# unrelated setting\n"+(b"set -gx PRESERVED yes" if shell=="fish" else b"export PRESERVED=yes")
         rc.write_bytes(original)
         login = home/".bash_login"
