@@ -85,7 +85,7 @@ def exercise(base, run, prior, cache):
             assert r.returncode==status and b"\033[" not in r.stdout, (r.returncode,r.stdout[-1200:])
             return r.stdout.decode()
 
-        def verify():
+        def verify(shell):
             for mode in (("-ic","-lic") if shell=="bash" else ("-ic",)):
                 script = ('command -s nvim-cpp; string join : $PATH; echo "$PRESERVED"' if shell=="fish"
                           else 'command -v nvim-cpp; echo "$PATH"; echo "$PRESERVED"')
@@ -133,7 +133,7 @@ def exercise(base, run, prior, cache):
         assert os.access(launch,os.X_OK) and "Launcher verified" in out and "PATH configuration saved" in out, out
         assert "Detected shell: "+shell.capitalize() in out and rc.read_bytes().startswith(original)
         assert profile.read_bytes()==b"# lower priority\n"
-        verify()
+        verify(shell)
         snapshot = settings()
         assert "already configured" in call("--yes","--add-to-path")
         assert snapshot==settings()
@@ -142,7 +142,7 @@ def exercise(base, run, prior, cache):
         call("--dry-run","--add-to-path","--yes")
         call("--check")
         assert settings()==snapshot
-        verify()
+        verify(shell)
         print(f"PASS PATH0{number} {shell} installation and fresh lookup",flush=True)
         call("--uninstall","--yes")
         assert settings()==snapshot and launch.parent.is_dir() and not launch.exists()
@@ -154,6 +154,7 @@ def exercise(base, run, prior, cache):
 
     # Upgrade an actual earlier release, then reverse the active version.
     home = base/"upgrade"
+    config = home/".config"
     home.mkdir()
     custom = []
     env = dict(HOME=str(home), PATH="/usr/bin:/bin", SHELL="/bin/bash", LANG="C.UTF-8", TERM="dumb")
@@ -166,11 +167,11 @@ def exercise(base, run, prior, cache):
     call(*opts,"--upgrade","--yes","--add-to-path")
     assert old!=(home/".config/nvim-cpp-ide").resolve()
     assert rc.read_bytes().startswith(b"export PRESERVED=yes\n") and login.read_bytes()==b'. "$HOME/.bashrc"\n'
-    verify()
+    verify("bash")
     saved = settings()
     call("--rollback","--yes")
     assert (home/".config/nvim-cpp-ide").resolve()==old and settings()==saved
-    verify()
+    verify("bash")
     call("--uninstall","--yes")
     assert settings()==saved and not launch.exists() and launch.parent.is_dir()
     print("PASS PATH10 upgrade, rollback and uninstall preserve settings and shared directory")
