@@ -42,10 +42,14 @@ function T.group(name, test)
     local function mock(obj, key, value)
         local old = obj[key]
         table.insert(overrides, 1, function() obj[key] = old end)
-        -- Allow only the two bounded, read-only CMake discovery commands
+        -- Allow bounded system compiler version reads and two CMake list commands
         -- outside process mocks that model asynchronous configure/build jobs.
         if obj==vim and key=="system" then
             obj[key]=function(args,opts,cb)
+                if not cb and #args==2 and args[2]=="--version" and opts.cwd=="/" and opts.clear_env
+                    and (args[1]:match("^/usr/bin/g%+%+%-?[%d.]*$") or args[1]:match("^/usr/bin/clang%+%+%-?[%d.]*$")) then
+                    return T.system(args,opts)
+                end
                 if not cb and args[1]=="cmake" and (#args==2 and args[2]=="--list-presets=all"
                     or #args==3 and args[2]=="-E" and args[3]=="capabilities") then
                     return T.system(args,opts)

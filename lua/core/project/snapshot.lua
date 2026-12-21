@@ -46,12 +46,19 @@ local function bucket(c)
     return hash(vim.json.encode({1,c.root,c.build_dir,label(c.preset)}))
 end
 
-local function key(c)
+-- A stored key identifies the context tuple only. Never use it to
+-- establish that either directory still exists or belongs to this session.
+local function stored_key(c)
     assert(type(c.generator)=="string" and type(c.multi)=="boolean" and type(c.cmake)=="string"
         and c.discovery==1 and type(c.minor)=="number")
-    require_ok(c.rootIdentity==directory(c.root) and c.buildIdentity==directory(c.build_dir),"identity_mismatch")
+    assert(fs.valid_identity(c.rootIdentity) and fs.valid_identity(c.buildIdentity))
     return hash(vim.json.encode({bucket(c),c.rootIdentity,c.buildIdentity,label(c.configuration),
         c.generator,label(c.platform),c.multi,c.cmake,c.discovery,2,c.minor}))
+end
+
+local function key(c)
+    require_ok(c.rootIdentity==directory(c.root) and c.buildIdentity==directory(c.build_dir),"identity_mismatch")
+    return stored_key(c)
 end
 
 local function entries(dir,limit)
@@ -68,19 +75,17 @@ local function entries(dir,limit)
     return result
 end
 
-local function folder(c,create,ownership,peer)
+local function walk(c,endpoint,create)
     local state=vim.fn.stdpath("state")
     require_ok(state:sub(1,1)=="/" and state==vim.fs.normalize(state,{expand_env=false})
         and not fs.inside(c.root,state) and not fs.inside(c.build_dir,state),"unsafe_state")
     local path="/"
-    local endpoint=ownership and state.."/cpp-ownership-v1/"..hash(c.root)
-        or state.."/cpp-observations-v1/"..(peer or bucket(c))
     require_ok(not fs.inside(c.root,endpoint) and not fs.inside(c.build_dir,endpoint),"unsafe_state")
     for part in endpoint:gmatch("[^/]+") do
         path=vim.fs.joinpath(path,part)
         local st,_,code=uv.fs_lstat(path)
         if not st and code=="ENOENT" then
-            require_ok(create,"missing")
+            if not create then return nil end
             if path==endpoint then
                 require_ok(#entries(vim.fs.dirname(endpoint),256)<256,"record_limit")
             end
@@ -95,6 +100,30 @@ local function folder(c,create,ownership,peer)
     require_ok(uv.fs_realpath(path)==path,"unsafe_state")
     return path
 end
+
+-- Keep v1 addresses stable, even if space later opens in the flat store.
+-- Only new buckets spill over. A second history must never win by priority.
+local function locations(c,ownership,peer)
+    local base=vim.fn.stdpath("state")..(ownership and "/cpp-ownership-v1" or "/cpp-observations-v1")
+    local id=ownership and hash(c.root) or peer or bucket(c)
+    return base.."/"..id,base.."-shards/"..id:sub(1,2).."/"..id
+end
+
+local function folder(c,create,ownership,peer)
+    local flat,overflow=locations(c,ownership,peer)
+    local first=walk(c,flat,false)
+    local other=walk(c,overflow,false)
+    require_ok(not (first and other),"ambiguous_state")
+    if first or other then return first or other end
+    require_ok(create,"missing")
+    local parent=vim.fs.dirname(flat)
+    if walk(c,parent,false) and #entries(parent,256)==256 then
+        return walk(c,overflow,true)
+    end
+    return walk(c,flat,true)
+end
+
+function M.observation_paths(c) return locations(c) end
 
 local function names(dir)
     local files=entries(dir,MAX_KEYS)
@@ -145,9 +174,12 @@ local function validate_observation(c,o)
 end
 
 local memo
-local function decode(data,name,requested)
+local function decode(data,name,requested,id)
+    id=id or bucket(requested)
     if memo and memo.data==data and memo.name==name then
-        require_ok(bucket(memo.record.context)==bucket(requested) and key(memo.record.context)..".json"==name,"identity_mismatch")
+        local cached=memo.record.context
+        require_ok(cached.root==requested.root and bucket(cached)==id
+            and stored_key(cached)..".json"==name,"identity_mismatch")
         return vim.deepcopy(memo.record)
     end
     -- A schema-1 envelope is flat. Reject deeply nested or extremely
@@ -158,8 +190,8 @@ local function decode(data,name,requested)
     assert(type(envelope.payload)=="string" and hash(envelope.payload)==envelope.checksum)
     local record=fs.decode(envelope.payload)
     -- Never probe a directory named only by untrusted state.
-    require_ok(bucket(record.context)==bucket(requested),"identity_mismatch")
-    require_ok(key(record.context)..".json"==name,"identity_mismatch")
+    require_ok(record.context.root==requested.root and bucket(record.context)==id,"identity_mismatch")
+    require_ok(stored_key(record.context)..".json"==name,"identity_mismatch")
     assert(record.synchronized==false and type(record.diverged)=="boolean")
     validate_observation(record.context,record.latest)
     if record.beforeDrift~=false then validate_observation(record.context,record.beforeDrift) end
@@ -172,6 +204,7 @@ local function read(dir,name,c)
     local data,reason,st=fs.read(dir,dir.."/"..name,MAX_SIZE,true)
     require_ok(data,reason)
     local record=decode(data,name,c)
+    record.size=#data
     record.revision=fs.stamp(st)..":"..hash(data)
     return record
 end
@@ -183,28 +216,63 @@ local function load(c)
     return record
 end
 
--- Locate a previous engine observation before the next configuration's
--- generator and exact configuration are known. Never guess between contexts.
-local function find(c)
-    directory(c.root)
-    local dir=folder(c,false)
-    directory(c.build_dir)
-    local found
-    for _,entry in ipairs(names(dir)) do
-        local record=read(dir,entry.name,c)
-        require_ok(bucket(record.context)==bucket(c),"identity_mismatch")
-        if not c.configuration or record.context.configuration==c.configuration then
-        require_ok(not found,"ambiguous_history")
-        found=record
-        end
+-- Read the complete bounded bucket without dereferencing paths from disk.
+-- A missing bucket is distinct from a listed file disappearing mid-read.
+local function history(c)
+    local dir,err=guard(folder,c,false)
+    if not dir and err.code~="missing" then error(err,0) end
+    local records,revisions,total={},{},0
+    for _,entry in ipairs(dir and names(dir) or {}) do
+        local r,why=guard(read,dir,entry.name,c)
+        if not r and why.code=="missing" then require_ok(false,"concurrent_state") end
+        if not r then error(why,0) end
+        total=total+r.size
+        require_ok(total<=64*1024^2,"record_limit")
+        revisions[entry.name]=r.revision
+        records[#records+1]=r
     end
-    return require_ok(found,"missing")
+    return {records=records,revisions=revisions}
 end
 
-local function replace(dir,name,data,expected,c)
+local function find(c,inventory)
+    local root=directory(c.root)
+    inventory=inventory or history(c)
+    if #inventory.records==0 then require_ok(false,"missing") end
+    local build=directory(c.build_dir)
+    local candidates,stale={},false
+    for _,r in ipairs(inventory.records) do
+        local x=r.context
+        if not c.configuration or x.configuration==c.configuration then
+            if x.rootIdentity==root and x.buildIdentity==build then
+                candidates[#candidates+1]=r
+            else stale=true end
+        end
+    end
+    if #candidates==0 then require_ok(false,stale and "identity_mismatch" or "missing") end
+    if #candidates==1 then return candidates[1] end
+    -- Multiple tool versions may share the same live directories. Only a
+    -- unique matching generation can disambiguate them, never file order.
+    for i=2,#candidates do
+        require_ok(candidates[i].context.configuration==candidates[1].context.configuration,"ambiguous_history")
+    end
+    local index=require("core.project.discovery").inspect_index(c)
+    local found
+    for _,r in ipairs(candidates) do
+        if index and index.name==r.latest.index.name and index.hash==r.latest.index.hash then
+            require_ok(not found,"ambiguous_history")
+            found=r
+        end
+    end
+    return require_ok(found,"ambiguous_history")
+end
+
+local function replace(dir,name,data,expected,c,options)
     require_ok(#data<=MAX_SIZE,"resource_limit")
     decode(data,name,c)
-    fs.replace(dir,name,data,expected,MAX_SIZE,require_ok)
+    fs.replace(dir,name,data,expected,MAX_SIZE,require_ok,function()
+        require_ok(key(c)..".json"==name and folder(c,false)==dir,"identity_mismatch")
+        if options.current then require_ok(options.current(),"concurrent_change") end
+    end)
 end
 
 local known={}
@@ -247,7 +315,10 @@ local function record(c,result,inputs,options)
     local name=key(c)..".json"
     local entries=names(dir)
     require_ok(old or #entries<MAX_KEYS,"record_limit")
-    replace(dir,name,bytes,expected,c)
+    if options.revisions then
+        require_ok(vim.deep_equal(options.revisions,history(c).revisions),"concurrent_state")
+    end
+    replace(dir,name,bytes,expected,c,options)
     known[c.root]=known[c.root] or {}
     known[c.root][bucket(c)]=true
     return #bytes
@@ -282,14 +353,16 @@ local function related(c)
                 require_ok(data,why)
                 bytes=bytes+#data
                 require_ok(bytes<=64*1024^2 and #result<16,"record_limit")
-                local envelope=fs.decode(data)
-                require_ok(envelope.schema==1 and hash(envelope.payload)==envelope.checksum,"invalid_state")
-                local other=fs.decode(envelope.payload)
+                local other=decode(data,entry.name,c,id)
                 local peer=other.context
-                require_ok(peer.root==c.root and bucket(peer)==id
-                    and peer.rootIdentity==rootIdentity,"identity_mismatch")
-                validate_observation(peer,other.latest)
-                result[#result+1]={context=peer,latest=other.latest,revision=hash(data),diverged=other.diverged}
+                -- A verified replacement in this exact logical configuration
+                -- supersedes the old generation, never a different preset.
+                local retired=active and id==bucket(c) and peer.configuration==c.configuration
+                    and peer.generator==c.generator and peer.multi==c.multi and peer.platform==c.platform
+                require_ok(retired or peer.rootIdentity==rootIdentity or active and id~=bucket(c),
+                    "identity_mismatch")
+                result[#result+1]={context=peer,latest=other.latest,revision=hash(data),
+                    key=stored_key(peer),retired=retired,diverged=other.diverged}
             end
         end
     end
@@ -314,7 +387,15 @@ M.validate_observation=validate_observation
 function M.context(...) return guard(context,...) end
 function M.key(...) return guard(key,...) end
 function M.load(...) return guard(load,...) end
-function M.find(...) return guard(find,...) end
+function M.find(c) return guard(find,c) end
+function M.history(c) return guard(history,c) end
+function M.stored_key(c) return guard(stored_key,c) end
+function M.previous(c)
+    local inventory,err=M.history(c)
+    if not inventory then return nil,err end
+    local r,why=guard(find,c,inventory)
+    return r,why,inventory
+end
 function M.record(...) return guard(record,...) end
 function M.compare_reference(c)
     local rec,err=M.load(c)

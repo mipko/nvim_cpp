@@ -271,6 +271,13 @@ T.group("refresh outcomes and previous selection",function(dir,mock)
         f.write()
     end
     model(h.root)
+    -- An existing clang-debug cache must attest the compiler before
+    -- dispatch, even for this otherwise minimal synthetic File API reply.
+    local cache=build.."/CMakeCache.txt"
+    local minimal=T.read(cache)
+    check("rejected","missing compiler")
+    assert(T.read(cache)==minimal and ready==0)
+    T.write(cache,minimal.."CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/clang++\n")
     check("completed","no database")
     assert(not uv.fs_lstat(db) and ready==1)
     ready=0

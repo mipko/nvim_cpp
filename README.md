@@ -2,7 +2,7 @@
 
 A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DAP. Edit a translation unit, follow a diagnostic, step into a call and inspect generated code in the same terminal. The launcher keeps the IDE separate from your regular Neovim setup.
 
-**v1.2.0-rc.2** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
+**v1.2.0-rc.3** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
 
 ![SignalLab in the installed IDE with Project Structure, clangd inlay hints and the active CMake preset](docs/screenshots/development.png)
 
@@ -14,7 +14,7 @@ Place all five [release candidate](https://github.com/mipko/nvim_cpp/releases) a
 
 ```bash
 sha256sum -c SHA256SUMS
-file=nvim-cpp-ide-1.2.0-rc.2-linux-x86_64.run
+file=nvim-cpp-ide-1.2.0-rc.3-linux-x86_64.run
 bash "$file" --check
 bash "$file" --plan
 bash "$file" --no-sudo
@@ -45,11 +45,11 @@ Online bootstrap downloads pinned inputs from GitHub. For an offline installatio
 
 ## From source to a running program
 
-Open a project you are prepared to execute. Choose ordinary CMake mode to leave its source layout alone. Choose a Debug preset with **F4**. For projects without presets, select or create a build directory. The IDE uses the CMake File API for configured targets. The preset determines how to compile, the build target determines what F7 builds and the launch selection identifies the executable.
+Open a project you are prepared to execute. Choose ordinary CMake mode to leave its source layout alone. Press **F4** for Build Configuration. Choose a preset if available, review the compiler and build directory, then select **Configure**. For debugging, use a configuration with debug information. The IDE uses the CMake File API for configured targets. The preset determines how to compile, the build target determines what F7 builds and the launch selection identifies the executable.
 
 | Keys | Action |
 | --- | --- |
-| **F4** · **Space b t** | Configure a preset · choose the build target (initially `all`) |
+| **F4** · **Space b t** | Configure a preset and compiler · choose the build target (initially `all`) |
 | **F7** · **F6** | Build the selected target · build and run the application |
 | **F8** | Build default targets and run CTest |
 | **F9** · **F5** | Toggle a breakpoint · build and debug, or continue when paused |

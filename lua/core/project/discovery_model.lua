@@ -410,6 +410,37 @@ local function cmake_files(index, json, paths)
     return data
 end
 
+-- Optional for old clients. Read through the same bounded, fingerprinted
+-- generation as the codemodel. Never retain implicit includes or arguments.
+local function compilers(index,json)
+    local entry=index.reply["toolchains-v1"]
+    if not entry or entry.error then return end
+    check(entry.kind=="toolchains" and entry.version.major==1,"Invalid toolchains reply")
+    local found=false
+    for _,ref in ipairs(index.objects) do
+        if ref.kind=="toolchains" and ref.version.major==1 then
+            check(not found and ref.jsonFile==entry.jsonFile,"Inconsistent toolchains reference")
+            found=true
+        end
+    end
+    check(found,"Unlisted toolchains reply")
+    local raw=json(entry.jsonFile,"toolchains")
+    check(raw.kind=="toolchains" and vim.deep_equal(raw.version,entry.version),"Invalid toolchains data")
+    local out={}
+    for _,tc in ipairs(list(raw.toolchains,"toolchains")) do
+        local lang=tc.language
+        if lang=="C" or lang=="CXX" then
+            local c=object(tc.compiler,"compiler")
+            check(not out[lang],"Ambiguous compiler evidence")
+            if c.path and c.id then
+                out[lang]={path=str(c.path,"driver"),id=str(c.id,"compiler ID"),
+                    version=str(c.version or "","version",true)}
+            end
+        end
+    end
+    return out
+end
+
 function M.normalize(ctx, index, json, fail)
     local reply = object(index.reply, "reply")
     if reply["client-nvim-cpp"] then
@@ -464,6 +495,7 @@ function M.normalize(ctx, index, json, fail)
     if minor > 12 then
         table.insert(result.diagnostics, {code="newer_minor", minor=minor, known=12})
     end
+    result.compilers = compilers(index,json)
     result.cmakeFiles = cmake_files(index, json, raw.paths)
     result.capabilities.cmakeFiles = result.cmakeFiles ~= nil
     local configs = list(raw.configurations, "configurations")

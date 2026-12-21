@@ -184,6 +184,7 @@ function M.decide(plan,confirmed,done)
         op.refresh(function(status,detail)
             if finished then return end
             metrics.refresh=(uv.hrtime()-refresh)/1e6
+            if status=="observation_failed" then return finish("committed_observation_failed",detail) end
             if status~="completed" then return finish("committed_refresh_failed",detail or status) end
             local ctx=engine.project_context()
             if ctx and ctx.observation_storage=="unavailable" then

@@ -62,3 +62,4 @@ opt.listchars = vim.g.cpp_ascii and {tab="> ",trail=".",nbsp="_"} or {
 opt.foldmethod = "indent"
 opt.foldlevel = 99
 opt.foldlevelstart = 99
+

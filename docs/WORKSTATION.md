@@ -4,10 +4,18 @@
 
 Open a source or header under a CMake project or use **Space j o**. The pinned explorer follows that tab. Inspection may list presets. Configure, build and launch require an explicit action and can execute project code. Choose **Open as ordinary CMake project** to work without creating IDE metadata. **Space j A** reopens conversion. Review the configuration and press **Convert Project** to create the verified view and a private baseline.
 
-1. **F4** opens the preset picker. Use arrows or **j/k**, **/** to filter, **Enter** to configure and **Esc** to cancel. With no available preset, select an existing build directory or create a separate one. Use **:CMakeBuildDirectory** for an arbitrary path and **:CMakeConfigure** for a fresh graph. **:CMakeConfiguration** switches the active multi-config graph without rerunning configure.
+1. **F4** opens Build Configuration. Use **Tab** or **Shift+Tab** to move between fields. With multiple presets, press **Enter** on the preset field and choose one to return to the form. A single preset is identified automatically. With no preset, review the local build settings. Use the arrow keys to select a compiler. Check the proposed build directory, then activate **Configure**. **Esc** cancels the form. **?** shows details. Use **:CMakeBuildDirectory** for advanced directory selection, **:CMakeConfigure** for a fresh graph and **:CMakeConfiguration** to switch multi-config graphs.
 2. **F7** builds `all` by default. **Space b t** changes only the build target. **F6** builds and runs an executable. **F5** debugs it. Choose a launch executable only for genuine ambiguity. **Space b l** clears a launch preference.
 3. Check the exit status above the output. **Space b o** returns to the reusable output panel. **F8** builds and runs CTest. On failure see **Space b q** for the command output.
 4. **Space j o** opens another project. Switch between tabs with **gt** or **gT**. Finish active work before changing projects.
+
+## Choosing a compiler and target
+
+**Project default** keeps the project’s compiler selection. Choose it for presets that pin compiler paths or a toolchain. For an independent configuration, select a detected pair or specify absolute paths under **Custom compiler / toolchain**. CMake evaluates the configure preset. A compiler override uses a separate build tree. For a matching native project, the IDE can select an existing compatible preset. Direct builds and tests in a separate tree can omit associated build or test preset settings. Read the warning before continuing.
+
+Use **Space b t** to inspect target types and source directories. A subdirectory can contain several targets. A library is a build target only. Select an executable to use it for run and debug. After changing CMake declarations, reconfigure to refresh the target list.
+
+If a managed edit requires verification, review **Details** before choosing **Configure & Retry**. An unresolved change can still require **ProjectSync**. Back up private state before downgrading. Earlier versions cannot read records stored in the new overflow directories.
 
 ## Save before execution
 

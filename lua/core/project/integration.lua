@@ -85,6 +85,7 @@ local function run(v,s,mode)
     end
 end
 local function selected(v)
+    if v.ctx.variant then return end
     if v.ctx.tree and v.ctx.dir then
         local ok,value=pcall(C.tree,v.root,v.ctx.dir,v.ctx.preset)
         if ok then return value end

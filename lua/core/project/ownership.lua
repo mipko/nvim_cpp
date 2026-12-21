@@ -54,13 +54,15 @@ local function peer_evidence(c,bytes,fragment,saved,transition)
     local peers=must(S.related(c))
     for _,r in ipairs(peers) do
         ids[#ids+1]=r.revision
-        local key=must(S.key(r.context))
+        local key=r.key
         known[key]=r.revision
         local slot=saved and saved.contexts and saved.contexts[key]
         local pending=transition or (saved and saved.pending)
         local label=(r.context.preset or "?").." / "..vim.json.encode(r.context.configuration)
         local state=slot and "historical approval" or "unreviewed history"
-        if pending and pending[key]==r.revision then
+        if r.retired then
+            state="previous generation (history only)"
+        elseif pending and pending[key]==r.revision then
             -- Exactly this graph was checked before the authorized change.
             -- It cannot authorize a mutation in its own context until refreshed.
             state="pending explicit configure"
@@ -93,7 +95,7 @@ local function peer_evidence(c,bytes,fragment,saved,transition)
     return N.hash(ids),issues,labels,known
 end
 
-local function inspect(ctx,record,saved,transition,pause,preflight)
+local function inspect(ctx,record,saved,transition,pause,preflight,intent)
     local loader=ctx.rootIdentity and S.load or S.find
     record=record or must(loader(ctx))
     local c=record.context
@@ -120,7 +122,11 @@ local function inspect(ctx,record,saved,transition,pause,preflight)
     if v.bytes then model,fragment=policy.manifest(v.bytes) end
     v.composition=registry.read(c.root)
     local proof=registry.proof(v.composition,c,record.latest)
-    local scope=policy.classify(plan,fragment,proof)
+    -- A reviewed removal supplies positive intent independent of absence
+    -- in one graph. The original paired plan and all conflicts stay intact.
+    local controlled=intent and options and options.base and v.bytes
+        and sha(v.bytes)==intent.manifest and sha(fragment)==intent.fragment
+    local scope=policy.classify(plan,fragment,proof,controlled)
     v.targets,v.incoming,v.reasons=scope.targets,scope.incoming,scope.reasons
     v.eligible=scope.eligible
     v.peers=N.hash({})
@@ -217,6 +223,7 @@ local function request(pause)
         return {root=root,state=health,standalone=true,eligible=false,
             reasons={"No supported presets. Supply compatible presets manually, then select one with F4."}}
     end
+    check(not ctx.tree,"Choose a native preset in F4 before reviewing declarations")
     check(not ctx.busy,"busy_project")
     check(not require("core.project.journal").pending(ctx.root),"use_ProjectRecover")
     local ticket={root=ctx.root,preset=ctx.preset,target=ctx.target,epoch=ctx.epoch,
@@ -343,7 +350,7 @@ function M.decide(view,action)
 end
 
 -- Called only from an explicit project edit. An approval cannot create an op.
-local function begin(op,c,prior)
+local function authority(c,prior)
     local root=c.root
     assert(not unmanaged[root],"Read-only unmanaged mode. Use ProjectReviewDeclarations to leave")
     assert(not require("core.project.journal").pending(root),"ProjectRecover required before ProjectReviewDeclarations")
@@ -384,8 +391,20 @@ local function begin(op,c,prior)
         assert(view.eligible or restored,"Managed divergence. "..(view.reasons[1] or "ProjectReviewDeclarations review required"))
         assert(not approved or view.approved,"Stale ownership approval. Use ProjectReviewDeclarations")
     end
+    return approved~=nil,view,saved
+end
+
+function M.verify(c)
+    local prior=must(S.load(c))
+    local approved=authority(c,prior)
+    assert(approved or not prior.diverged,"Review external changes with :ProjectReviewDeclarations")
+    return true
+end
+
+local function begin(op,c,prior)
+    local approved,view,saved=authority(c,prior)
     permits[op]={ctx=c,view=view,revision=saved.revision}
-    return approved~=nil
+    return approved
 end
 
 function M.begin(op,c,prior)
@@ -475,7 +494,7 @@ end
 local function advance(op,item)
     check(item.validated and execution.valid(op),"superseded_transition")
     local old=item.view
-    local v=inspect(old.context,nil,nil,old.peerRevisions)
+    local v=inspect(old.context,nil,nil,old.peerRevisions,nil,nil,item.intent)
     local root=op.root
     check(v.eligible and v.record.latest.origin=="managed" and v.peers==old.peers
         and v.store.revision==item.revision and equal(v.context,old.context),"unexpected_transition")
@@ -527,7 +546,9 @@ function M.rebind(c,switched,valid)
         if not switched and not pending then return end
         local shared=saved.contexts[saved.shared].current
         if pending and old.snapshot:sub(-64)~=pending then return end
-        local v=inspect(c,nil,saved)
+        local intent=pending and shared.kind=="controlled"
+            and {manifest=shared.manifestHash,fragment=shared.scope.fragment}
+        local v=inspect(c,nil,saved,nil,nil,nil,intent)
         if not v.eligible or v.approved or not equal(v.scope,shared.scope)
             or sha(v.bytes)~=shared.manifestHash then return end
         if not pending and (old.bytes~=v.bytes or not equal(v.scope,old.scope)) then return end

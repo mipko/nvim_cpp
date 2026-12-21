@@ -47,7 +47,7 @@ local function project(silent)
     local loaded,err=pcall(config.load,p)
     if not loaded then
         p.invalid=true
-        notify("Preferences ignored. Press F4 to configure. "..tostring(err),vim.log.levels.WARN)
+        p.preference_error=tostring(err)
     end
 
     status_project=p
@@ -63,12 +63,14 @@ local function redraw()
     vim.cmd("redrawstatus")
 end
 
-local function save(p)
-    if not p.invalid then
+local function save(p,verified)
+    if not p.invalid or verified then
         local ok,why=pcall(config.save,p)
-        if not ok then
-            p.invalid=true
-            notify("Preferences not saved: "..tostring(why),vim.log.levels.WARN)
+        if ok then
+            p.invalid,p.preference_error=nil,nil
+        else
+            p.invalid,p.preference_error=true,tostring(why)
+            if not verified then notify("Could not save the selection. Check project preferences.",vim.log.levels.WARN) end
         end
     end
     redraw()
@@ -76,6 +78,7 @@ local function save(p)
     if tree then tree.refresh(p.root) end
 end
 
+local compilers=require("core.project.compilers")
 local presets=require("core.project.presets")
 local setup=require("core.project.build_setup")
 local IO=require("core.project.observation_io")
@@ -111,7 +114,11 @@ local function execute(p, args, callback, diagnostics, done)
     if op and op.inputs and not saves.current(op) then return outcome(done,"cancelled",saves.changed) end
     if args[2]=="--build" or args[1]=="ctest" then
         local valid,err=pcall(function()
-            if not p.tree then
+            if p.variant then
+                local live=compilers.restore(p)
+                assert(live.hash==p.settings.hash,"Preset changed. Configure again")
+                compilers.check(p.root,live,p.cache)
+            elseif not p.tree then
                 local spec=config.preset(p.root,p.preset)
                 assert(spec.hash==p.settings.hash and spec.dir==p.dir,"Preset changed. Configure again")
             end
@@ -166,13 +173,24 @@ local function execute(p, args, callback, diagnostics, done)
         op.output=stream
         if not execution.valid(op) or not saves.current(op) then return finish("cancelled",saves.changed) end
     end
+    local env={LC_ALL="C"}
+    local isolated=args[1]=="/usr/bin/python3"
+    if isolated then env.PATH="/usr/bin:/bin"
+    elseif p.variant and (phase=="Building" or phase=="Testing") then
+        -- Build/test presets bind to the original binaryDir. Invoke the
+        -- selected tree directly and carry its configure environment.
+        env=vim.tbl_extend("force",vim.fn.environ(),env)
+        for k,v in pairs(p.settings.buildEnv or {}) do
+            if v==vim.NIL then env[k]=nil else env[k]=v end
+        end
+        isolated=true
+    end
     local started, process = pcall(vim.system, args, {
         stdout=stream and stream.read,stderr=stream and stream.read,
         cwd = p.root,
         timeout = 900000,
         text = true,
-        clear_env = args[1]=="/usr/bin/python3",
-        env = args[1]=="/usr/bin/python3" and {PATH="/usr/bin:/bin", LC_ALL="C"} or {LC_ALL="C"},
+        clear_env = isolated, env = env,
     }, function(result)
         vim.schedule(function()
             if finished then return end
@@ -217,6 +235,10 @@ local function execute(p, args, callback, diagnostics, done)
                         or output:match("([^\n]*error:[^\n]*)") or output:match("CMake Error[^\n]*\n%s*([^\n]+)") or output:match("(CMake Error[^\n]*)")
                         or output:match("([^\n]+)") or "See quickfix"
                     detail=detail:gsub(vim.pesc(p.root.."/"),"")
+                    if (op.compiler or p.variant) and (output:find("unknown argument") or output:find("unrecognized command")
+                        or output:find("unsupported option") or output:find("unknown option")) then
+                        detail="Compiler rejected a flag. Choose another preset or compiler in F4. "..detail
+                    end
                     error("Failed: exit code "..result.code.." • "..detail,0)
                 end
             end)
@@ -305,7 +327,7 @@ local function project_targets(p, ctx, evidence, selected, observed)
                 and not ("/"..t.artifacts[1].path.."/"):find("/../", 1, true) then
                 executable = t.artifacts[1].absolutePath
             end
-            available[t.name] = { name=t.name, type=t.type, executable=executable }
+            available[t.name] = { name=t.name, type=t.type, executable=executable, source=t.paths.source }
         end
     end
     return available, result, config
@@ -446,9 +468,13 @@ local function capture(ctx,source)
 end
 
 local function before_configure(ctx,op,selected)
-    local record,err=snapshot.find(vim.tbl_extend("force",ctx,{configuration=selected}))
+    local record,err,inventory=snapshot.previous(vim.tbl_extend("force",ctx,{configuration=selected}))
     local previous=record and record.latest.inputs
-    if not previous and op.project.preset==ctx.preset then previous=op.project.last_inputs end
+    if not previous and op.project.preset==ctx.preset and op.project.dir==ctx.build_dir then
+        local last=op.project.last_inputs
+        if last and last.rootIdentity==execution.identity(ctx.root)
+            and last.buildIdentity==execution.identity(ctx.build_dir) then previous=last end
+    end
     local before=capture(ctx,previous)
     local drift=previous and changes.compare(previous,before).managed
     if op.probed then
@@ -459,7 +485,7 @@ local function before_configure(ctx,op,selected)
         assert(not change.managed and not change.build,"Configuration changed after managed probe")
         drift=false
     end
-    return {inputs=before,record=record,drift=drift,problem=err and err.code~="missing" and err or nil}
+    return {inputs=before,record=record,drift=drift,inventory=inventory,problem=not inventory and err or nil}
 end
 
 local function observe_inputs(ctx,result,prior)
@@ -484,25 +510,76 @@ local function observe_inputs(ctx,result,prior)
         correlation=change.managed and "changed" or #additions>0 and "new_inputs" or "tracked_unchanged"}
 end
 
+-- Changed directory or tool version: the old graph is never a live
+-- reference. Compare only workspace evidence, retaining unresolved drift.
+local function rollover(c,prior,details,op)
+    local inventory=prior.inventory
+    local name=assert(snapshot.key(c))..".json"
+    details.revisions=inventory.revisions
+    details.expected=inventory.revisions[name] or false
+    details.current=function()
+        return execution.valid(op) and execution.identity(c.build_dir)==c.buildIdentity
+            and discovery.verify(op.project.last_discovery.context,op.project.last_discovery)
+    end
+    if details.expected then return end
+    assert(not op.probed or not prior.record,"Configuration identity changed after probe")
+    local previous,matching=false,false
+    for _,r in ipairs(inventory.records) do
+        if r.context.configuration==c.configuration then
+            previous=true
+            if r.diverged then details.diverged=true end
+            local was=r.latest.inputs
+            local now=capture(c,was)
+            local same=true
+            for path,item in pairs(was.files) do
+                if item.scope=="workspace" then
+                    local f=now.files[path]
+                    if not f or f.scope~="workspace" or f.state~=item.state or f.digest~=item.digest
+                        or (f.state~="missing" and f.state~="present") then same=false end
+                end
+            end
+            -- An unrelated directory with matching declarations cannot
+            -- inherit the legacy editor for arbitrary CMake programs.
+            if same and r.context.rootIdentity~=c.rootIdentity and not op.creation then
+                same=require("core.project.baseline").native(c.root)
+            end
+            matching=matching or same
+        end
+    end
+    if previous and not matching and not op.creation then details.diverged=true end
+end
+
 local function persist(p,result,inputs,prior,details,op)
     local c,err=snapshot.context(result,p.configuration)
     local problem=prior.problem or err
+    local managed=inputs.files[p.root.."/.project.json"].state=="present"
+        and not require("core.project.metadata").external(IO.read(p.root,p.root.."/.project.json",2097152))
+    p.verification=nil
     if not problem then
-        details.expected=prior.record and prior.record.revision or false
+        rollover(c,prior,details,op)
         details.managed=op.phase=="used" and op.mutation==op.requested
         local size
         size,problem=snapshot.record(c,result,inputs,details)
         if size then
-            if details.diverged or (prior.record and prior.record.diverged) then p.diverged=true end
+            p.diverged=p.diverged or details.diverged or (prior.record and prior.record.diverged) or false
             p.persistence="recorded"
-            return
+            save(p,true)
+            if not p.invalid then p.ready=true return end
+            problem={code="preferences",message=p.preference_error}
         end
     end
+    if problem.code~="preferences" then p.persistence="unavailable" end
     if problem.observationInvalid then
         p.ready=false
         error(problem.message,0)
     end
-    p.persistence="unavailable"
+    if managed then
+        p.ready=false
+        p.verification=problem
+        op.observation_failed=p.persistence=="unavailable"
+        error("Project verification required. Check saved project information before editing.",0)
+    end
+    p.ready=true
     notify("CMake configured. Observation not saved: "..problem.message,vim.log.levels.WARN)
 end
 
@@ -512,16 +589,24 @@ local function cross_compiled(dir,result)
     return text and text:find('set(CMAKE_CROSSCOMPILING "TRUE")',1,true)~=nil
 end
 
+-- clangd can use a verified database without replacing a foreign root file.
+function M.clangd_directory(root)
+    local p=projects[root]
+    if p and p.ready and p.index_digest and p.index_digest==database_digest(p,p.preset)
+        and pcall(revalidate,p) then return p.dir end
+end
+
 local function index_database(p)
-    p.database_digest=nil
+    p.database_digest,p.index_digest=nil,nil
     if not uv.fs_lstat(p.dir.."/compile_commands.json") then
         p.indexing="No compile database"
         return
     end
+    p.index_digest=database_digest(p,p.preset)
     local ok,why=pcall(update_database,p,p.preset)
     if ok then
         p.link=p.dir.."/compile_commands.json"
-        p.database_digest=database_digest(p,p.preset)
+        p.database_digest=p.index_digest
         p.indexing=p.multi and "Shared multi-config database" or nil
     else
         p.indexing="Database link unchanged"
@@ -537,11 +622,12 @@ local function activate(p,op,s,cache,result,graph,available,inputs,removed)
     p.name=graph.projects[1] and graph.projects[1].name or p.name
     p.configuration,p.multi=graph.name,result.generator.multiConfig
     presets.associate(s,graph.name)
+    p.variant,p.compiler=s.variant,s.compiler
     p.settings,p.environment=s,config.environment()
     p.dir,p.tree,p.cache,p.attached=s.dir,s.tree,cache,nil
     p.cross=cross_compiled(s.dir,result)
     p.last_inputs,p.last_discovery,p.available=inputs,result,available
-    p.preset,p.target,p.launch,p.ready=s.name,target,launch,true
+    p.preset,p.target,p.launch,p.ready=s.name,target,launch,false
     index_database(p)
     local lost_launch=(op.kind=="run" or op.kind=="debug") and op.previous_launch and p.launch~=op.previous_launch
     if (target~=op.target or lost_launch) and op.requires_target then
@@ -578,24 +664,41 @@ local function configure(p,preset,callback,done,removed,choice)
     ownership.stale(p.root)
     local s,prior,before,ctx,environment,selected
     local ok,args=pcall(function()
-        s=choice or (p.tree and p.preset==preset and config.tree(p.root,p.dir,preset) or config.preset(p.root,preset))
+        s=choice or (p.variant and p.preset==preset and compilers.restore(p))
+            or (p.tree and p.preset==preset and config.tree(p.root,p.dir,preset) or config.preset(p.root,preset))
+        switched=switched or p.dir~=s.dir
+        op.compiler=s.variant
         assert(s.dir and not s.problem,s.problem or "Choose a build directory first")
         assert(s.dir~=p.root and not IO.inside(s.dir,p.root),"Choose a separate build directory")
         ctx={root=p.root,build_dir=s.dir,preset=preset}
         config.check_path(s.dir.."/.cmake/api/v1/query/client-nvim-cpp")
         local existing=uv.fs_stat(s.dir) and config.cache(p.root,s.dir)
+        if s.nativeSwitch then
+            assert(require("core.project.baseline").native(p.root),"Native declarations changed. Reopen F4.")
+        end
+        if s.draft then
+            assert(s.draft==compilers.inspect(p.root,s),"Configuration changed. Reopen F4.")
+            s.draft=nil
+        elseif s.variant then
+            assert(existing,"Independent build missing. Review the configuration in F4.")
+        end
         if existing then
             assert(not s.new,"Directory already configured. Use the existing build tree.")
             assert(matches_generator(s,existing),"Cached generator differs. Choose another directory.")
-        elseif s.new and uv.fs_stat(s.dir) then
+        elseif (s.new or s.variant) and uv.fs_stat(s.dir) then
             assert(not uv.fs_scandir_next(assert(uv.fs_scandir(s.dir))),"Choose an empty build directory")
         end
-        if not s.tree then
+        if s.variant then
+            local live=compilers.restore({root=p.root,preset=preset,variant=s.variant,dir=s.dir})
+            assert(live.hash==s.hash and live.tag==s.tag,"Preset changed. Reopen F4.")
+        elseif not s.tree then
             local live=config.preset(p.root,preset)
             assert(live.hash==s.hash and live.dir==s.dir,"Preset changed. Reopen the picker.")
         elseif s.hash then
             assert(existing and existing.digest==s.hash,"Build cache changed. Reopen the picker.")
         end
+        if not s.tree or s.variant or s.new then compilers.check(p.root,s,existing) end
+        if op.creation then require("core.project.baseline").recheck(op.creation) end
         environment=config.environment()
         for _,q in ipairs({"codemodel-v2","cmakeFiles-v1","cache-v2","toolchains-v1"}) do request_query(s.dir,q) end
         selected=s.selected or (not switched and p.configuration or nil)
@@ -603,11 +706,18 @@ local function configure(p,preset,callback,done,removed,choice)
         local priorIndex,why=discovery.inspect_index(ctx)
         if not priorIndex and why.code~="missing_reply" then error(why.message,0) end
         before=priorIndex or false
+        if s.variant then
+            local live=config.cache(p.root,s.dir)
+            assert(not existing and not live or existing and live and existing.digest==live.digest,
+                "Build cache changed before configure. Reopen F4.")
+            return compilers.args(p.root,s,existing)
+        end
         if s.tree then return vim.list_extend({"cmake","-S",p.root,"-B",s.dir},s.args or {}) end
         return {"cmake","--preset",preset}
     end)
     if not ok then return outcome(done,"rejected",tostring(args)) end
     p.ready=false
+    p.verification=nil
     local function complete(status,reason)
         if status=="completed" and not execution.valid(op) then status,reason="cancelled",op.cancelled or "Workspace changed" end
         if status~="completed" and p.operation==op and old and switched and p.dir~=s.dir and p.preset~=preset then
@@ -616,12 +726,15 @@ local function configure(p,preset,callback,done,removed,choice)
         end
         if status=="completed" and p.persistence=="recorded" then
             ownership.configured(p.root,p.last_inputs)
-            if not op.mutation and p.last_inputs.files[p.root.."/.project.json"].state=="present" then
+            if not s.tree and not op.mutation and p.last_inputs.files[p.root.."/.project.json"].state=="present" then
                 local c=snapshot.context(p.last_discovery,p.configuration)
                 if c and not c.multi and c.generator=="Ninja" and c.build_dir==p.root.."/build/"..preset then
                     ownership.rebind(c,switched,function() return execution.valid(op) end)
                 end
             end
+        end
+        if not done and status=="failed" and p.verification and execution.valid(op) then
+            return require("core.project.verification").open(M.project_context(),preset,p.verification)
         end
         return outcome(done,status,reason)
     end
@@ -638,9 +751,7 @@ local function configure(p,preset,callback,done,removed,choice)
         if cache then
             assert(cache.CMAKE_GENERATOR==result.generator.name and matches_generator(s,cache),
                 "Generator differs from the configured tree")
-            if s.compilerPath and cache.CMAKE_CXX_COMPILER and s.compilerPath:sub(1,1)=="/" then
-                assert(uv.fs_realpath(s.compilerPath)==uv.fs_realpath(cache.CMAKE_CXX_COMPILER),"Unexpected C++ compiler")
-            end
+            s.compiler=compilers.verify(p.root,s,cache,result)
         end
         local function publish(cfg)
             assert(execution.valid(op),"Project changed")
@@ -649,16 +760,34 @@ local function configure(p,preset,callback,done,removed,choice)
                 "Evaluated configuration differs from selected preset")
             assert(config.environment()==environment and (s.tree or config.preset(p.root,preset).hash==s.hash),
                 "Preset or environment changed during configure")
-            if result.generator.multiConfig then
-                local record,problem=snapshot.find(vim.tbl_extend("force",ctx,{configuration=cfg}))
-                prior.record,prior.problem=record,problem and problem.code~="missing" and problem or nil
+            if s.variant then
+                compilers.restore({root=p.root,preset=preset,variant=s.variant,dir=s.dir})
+                assert(config.cache(p.root,s.dir).digest==cache.digest,"Compiler cache changed")
+                compilers.check(p.root,s,cache)
             end
+            if result.generator.multiConfig and prior.inventory then
+                local exact=assert(snapshot.context(result,cfg))
+                prior.record,prior.drift=nil,false
+                for _,r in ipairs(prior.inventory.records) do
+                    if vim.deep_equal(r.context,exact) then
+                        prior.record=r
+                        prior.drift=changes.compare(r.latest.inputs,capture(ctx,r.latest.inputs),true).managed
+                    end
+                end
+            end
+            if op.creation then require("core.project.baseline").recheck(op.creation) end
             local inputs,details=observe_inputs(ctx,result,prior)
             assert(execution.valid(op),"Workspace changed")
+            assert(inputs.rootIdentity==prior.inputs.rootIdentity and inputs.buildIdentity==prior.inputs.buildIdentity,
+                "Project or build directory changed during configuration")
             activate(p,op,s,cache,result,graph,available,inputs,removed)
             persist(p,result,inputs,prior,details,op)
-            save(p)
-            if #vim.lsp.get_clients({name="clangd",bufnr=0})>0 and p.database_digest then vim.cmd("lsp restart clangd") end
+            for _,client in ipairs(vim.lsp.get_clients({name="clangd"})) do
+                if client.root_dir==p.root and client._restart then
+                    local restarted=pcall(client._restart,client,client.exit_timeout)
+                    if not restarted then notify("Restart clangd to refresh compiler flags.",vim.log.levels.WARN) end
+                end
+            end
             if callback and execution.valid(op) then callback(p) end
             if not done and execution.valid(op) then notify("Configured "..preset..(p.indexing and " • "..p.indexing or "")) end
         end
@@ -706,7 +835,7 @@ local function select_once(op, choices, options, callback)
 end
 
 local sanitizer_names={["address,undefined"]="ASan + UBSan",address="ASan",undefined="UBSan",thread="TSan"}
-local function select_preset(p,callback)
+local function select_preset(p,callback,compiler)
     local op=p.operation
     setup.choose(p,function(s)
         if not current(op) then return end
@@ -720,7 +849,7 @@ local function select_preset(p,callback)
             return M.choose_configuration(callback)
         end
         configure(p,s.name,callback,nil,nil,s)
-    end)
+    end,false,compiler)
 end
 
 function M.choose_configuration(callback)
@@ -738,7 +867,6 @@ function M.choose_configuration(callback)
             local inputs,details=observe_inputs(ctx,p.last_discovery,prior)
             activate(p,op,p.settings,p.cache,p.last_discovery,graph,available,inputs)
             persist(p,p.last_discovery,inputs,prior,details,op)
-            save(p)
             if callback then callback(p) end
         end)
         if not ok then notify(err,vim.log.levels.ERROR) end
@@ -757,6 +885,7 @@ function M.attach(p,s,callback)
         local ok,now=pcall(config.cache,p.root,s.dir)
         if not ok or not now or now.digest~=cache.digest then return notify("Build cache changed. Select the directory again.") end
         if not cfg and cache.CMAKE_CONFIGURATION_TYPES then return end
+        p.variant,p.compiler=nil,nil
         p.preset,p.dir,p.tree,p.settings=s.name,s.dir,true,s
         p.target,p.launch,p.available="all",nil,{}
         p.multi,p.configuration=cache.CMAKE_CONFIGURATION_TYPES~=nil,cfg or ""
@@ -822,7 +951,7 @@ end
 
 function M.select_preset()
     local p=begin("Select CMake preset",true,nil,true)
-    if p then return select_preset(p) end
+    if p then return select_preset(p,nil,true) end
 end
 
 function M.configure()
@@ -849,6 +978,16 @@ local function special(name,known)
     if name=="tests" or name:match("_tests$") then return "test" end
 end
 
+local function target_preview(available,known)
+    return function(name)
+        local t=available[name]
+        if not t then return "Default build scope", "Run/debug uses a separate executable" end
+        local canLaunch=t.executable and not special(name,known)
+        return "Location  "..vim.fn.strtrans(t.source),
+            (canLaunch and "Run/debug" or "Build only").."  "..t.type
+    end
+end
+
 function M.select_target()
     local p=begin("Select build target",true,nil,true)
     if not p then return end
@@ -861,13 +1000,14 @@ function M.select_target()
     table.insert(names,1,"all")
     local known=roles(p)
     select_once(p.operation,names,{
-        prompt="Select Build Target",active=p.target,
+        prompt="Select Build Target",active=p.target,preview=target_preview(available,known),
         subtitle=p.name.."   •   "..p.preset..(p.multi and (" / "..p.configuration.." / "..(p.settings and p.settings.generator or "CMake")) or ""),
         detail=function(name)
             local t=available[name]
             if not t then return "All targets" end
             local kind=t.type=="EXECUTABLE" and special(name,known) or t.type:lower():gsub("_"," ")
-            return kind:gsub("^%l",string.upper)
+            local location=t.source=="." and "" or "  "..vim.fn.strtrans(t.source)
+            return kind:gsub("^%l",string.upper)..location
         end,
     },function(choice)
         assert(vim.deep_equal(target_choices(p),available),"Targets changed. Press F4 to configure.")
@@ -947,6 +1087,7 @@ local function resolve_executable(p, callback)
 
     select_once(op, executables, {
         prompt="Select Executable",active=p.launch,subtitle=p.name.."   •   "..p.preset..(p.multi and (" / "..p.configuration.." / "..(p.settings and p.settings.generator or "CMake")) or ""),
+        preview=target_preview(available,known),
         action=op.launch_action or "Run",detail=function() return "Executable" end,
     }, function(choice)
         revalidate(p)
@@ -1545,7 +1686,9 @@ local function status_text(p)
     local state=p.activity
     if session and session.config.cwd==p.root then state=session.stopped_thread_id and "Paused" or "Debugging"
     elseif runtime.run and runtime.run.root==p.root and runtime.job then state="Running" end
-    local label=p.name..(vim.g.cpp_ascii and " | " or "  •  ")..(p.preset or "F4 Configure")..(p.multi and " / "..p.configuration or "").."  |  Target: "..p.target
+    local compiler=p.ready and p.compiler and (" | "..p.compiler) or ""
+    local cfg=(p.multi or compiler~="") and p.configuration and p.configuration~="" and (" | "..p.configuration) or ""
+    local label=p.name..(vim.g.cpp_ascii and " | " or "  •  ")..(p.preset or "F4 Configure")..compiler..cfg.."  |  Target: "..p.target
     return bar_escape(label.."  "..(state or (p.ready and "Ready" or "")))
 end
 
@@ -1610,7 +1753,7 @@ function M.format_check()
 end
 
 -- Select a preset and optionally build and run
-function M.use_preset(preset, run_after, on_ready, done, expected_root)
+function M.use_preset(preset, run_after, on_ready, done, expected_root, creation)
     local p = project(true)
     if not p or (expected_root and p.root ~= expected_root) then
         return outcome(done, "rejected", "No matching active project")
@@ -1619,6 +1762,7 @@ function M.use_preset(preset, run_after, on_ready, done, expected_root)
         .. (run_after and ", build and run" or "")
     local op, err = execution.begin(p, action, expected_root ~= nil)
     if not op then return outcome(done, p.busy and "rejected" or "cancelled", err) end
+    op.creation=creation
     op.requires_target = run_after
     local function ready()
         if on_ready then on_ready(p) end
@@ -1731,9 +1875,13 @@ function M.project_context()
         target = p.target,
         launch = p.launch,
         ready = p.ready,
+        variant=p.variant~=nil,compiler=p.ready and p.compiler or nil,
         discovery = p.ready and "verified" or (p.last_discovery and "stale" or "unavailable"),
         invalid_selection = p.invalid or false,
         observation_storage = p.persistence,
+        verification = vim.deepcopy(p.verification),
+        previous = vim.deepcopy(p.previous),
+        preference_error = p.preference_error,
         epoch = p.review_epoch,
         last_generation = p.last_discovery and p.last_discovery.index.name,
         busy = p.busy,
@@ -1757,7 +1905,7 @@ end
 -- operation does not confer a managed mutation permit or ownership.
 local function transition(root,preset,action)
     local p=project(true)
-    assert(p and p.root==root and p.preset==preset and p.ready and safe_preset(preset),
+    assert(p and not p.tree and p.root==root and p.preset==preset and p.ready and safe_preset(preset),
         "Configure the selected preset before the transition")
     local op,why=execution.begin(p,action..": temporary configure and refresh "..preset,true)
     if not op then return nil,why end
@@ -1796,7 +1944,9 @@ local function transition(root,preset,action)
     local function refresh(done)
         assert(phase=="validated" and valid(),"Expired adoption refresh")
         phase="used"
-        return configure(p,preset,nil,done)
+        return configure(p,preset,nil,function(status,detail)
+            done(op.observation_failed and "observation_failed" or status,detail)
+        end)
     end
     return {valid=valid,probe=probe,refresh=refresh,epoch=p.review_epoch}
 end
@@ -1813,16 +1963,18 @@ end
 -- A managed permit is valid only for one probe and its corresponding refresh.
 function M.begin_mutation(root, preset, action)
     local p = project(true)
-    assert(p and p.root == root and safe_preset(preset)
+    assert(p and not p.tree and p.root == root and safe_preset(preset)
         and (not p.preset or p.preset==preset), "Project or preset changed")
     local op = assert(execution.begin(p, action .. ": probe and refresh " .. preset, true))
     local ctx=discovery_context(p,preset)
     op.settings=config.managed(root,preset)
     op.environment=config.environment()
     ownership.stale(root)
-    assert(p.persistence~="unavailable","Observation storage unavailable. Repair and configure before editing")
+    assert(not p.invalid and p.persistence~="unavailable","Project verification required. Configure before editing.")
     local prior,err=snapshot.find(ctx)
-    if not prior and err.code~="missing" then error(err.message,0) end
+    if not prior and err.code~="missing" then
+        error("Project verification required. Configure before editing. ("..err.code..")",0)
+    end
     local reviewed=ownership.begin(op,ctx,prior)
     assert(reviewed or not p.diverged,"External configuration divergence. Review required before managed edits")
     if prior then
@@ -2042,7 +2194,7 @@ function M.setup()
         vim.cmd("copen")
     end, "Analysis results")
 
-    map("<F4>", M.select_preset, "Select preset")
+    map("<F4>", M.select_preset, "Build configuration")
     map("<F6>", M.run, "Build & Run")
     map("<F7>", M.build, "Build")
     map("<F8>", M.test, "Run tests")
@@ -2066,3 +2218,4 @@ function M.sanitizer_status(p)
 end
 
 return M
+

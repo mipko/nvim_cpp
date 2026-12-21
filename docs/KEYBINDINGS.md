@@ -21,7 +21,7 @@ Normal mode unless stated. **Space** is the leader. Each sequence in the second 
 
 | Direct keys | Action |
 |---|---|
-| F4, F5, F6, F7, F8 | Preset and configure, debug or continue, build and run, build, tests |
+| F4, F5, F6, F7, F8 | Build Configuration, debug or continue, build and run, build, tests |
 | F9, F10, F11, F12 | Toggle breakpoint, step over, step into, step out |
 | K, gd, gD, gi, gr, gy | Hover, definition, declaration, implementation, references, type definition on attached buffers |
 | Ctrl+Space in insert mode | Blink completion. Use Ctrl+n / Ctrl+p to choose, Ctrl+y to accept |

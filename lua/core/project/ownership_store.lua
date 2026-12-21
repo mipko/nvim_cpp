@@ -41,7 +41,7 @@ local function validate(d,c)
     check(d.schema==1 and type(d.timestamp)=="number" and d.timestamp>0
         and (d.kind=="review" or d.kind=="controlled" and d.parent)
         and type(d.snapshot)=="string" and #d.snapshot>64,"invalid_decision")
-    check(d.context.root==c.root and d.context.rootIdentity==c.rootIdentity,"identity_mismatch")
+    check(d.context.root==c.root and S.stored_key(d.context)==d.key,"identity_mismatch")
     N.context(d.context)
     digest(d.key)
     digest(d.plan)

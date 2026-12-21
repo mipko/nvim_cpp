@@ -93,9 +93,23 @@ local function resolve(root,set,name)
     end
     local function variable(k) return expand(vars[k],"var."..k) end
     local dir=expand(fields.binaryDir,"binaryDir")
+    local function environment(k)
+        if env[k]~=nil then return expand(env[k],"env."..k) end
+        return vim.env[k]
+    end
+    local buildEnv={}
+    for k in pairs(env) do
+        -- Only used for explicit directory builds. Keep secrets in memory.
+        buildEnv[k]=environment(k) or vim.NIL
+    end
     return {name=name,label=leaf.values.displayName or name,generator=scalar(fields.generator),
         dir=dir and path(root,dir),compilerPath=variable("CMAKE_CXX_COMPILER"),
-        toolchain=expand(fields.toolchainFile,"toolchainFile") or variable("CMAKE_TOOLCHAIN_FILE"),
+        cCompiler=variable("CMAKE_C_COMPILER"),
+        export=variable("CMAKE_EXPORT_COMPILE_COMMANDS") or environment("CMAKE_EXPORT_COMPILE_COMMANDS"),
+        fixedEnvironment=environment("CC")~=nil or environment("CXX")~=nil,
+        buildEnv=buildEnv,
+        toolchain=expand(fields.toolchainFile,"toolchainFile") or variable("CMAKE_TOOLCHAIN_FILE")
+            or environment("CMAKE_TOOLCHAIN_FILE"),
         configuration=variable("CMAKE_BUILD_TYPE") or expand(fields.configuration,"configuration"),
         sanitizers=variable("PROJECT_SANITIZERS"),configurePreset=scalar(fields.configurePreset)}
 end
@@ -112,7 +126,7 @@ function M.catalog(root,decode)
     local sets,keys=documents(root,decode)
     local out={names={},entries={},hash=vim.fn.sha256(vim.json.encode(keys))}
     if #keys==0 then return out end
-    local kind
+    local kind,uncertain
     local text=cmake(root,{"cmake","--list-presets=all"})
     for line in text:gmatch("[^\r\n]+") do
         kind=line:match("^Available (%w+) presets:") or kind
@@ -128,9 +142,11 @@ function M.catalog(root,decode)
                 table.insert(out.names,id)
             elseif ok and out.entries[x.configurePreset] then
                 table.insert(out.entries[x.configurePreset][kind],x)
+            elseif not ok then uncertain=true
             end
         end
     end
+    if uncertain then for _,s in pairs(out.entries) do s.uncertain=true end end
     if #out.names==0 and next(sets.configure) then
         local known={}
         for _,g in ipairs(M.generators(root)) do known[g.name]=true end

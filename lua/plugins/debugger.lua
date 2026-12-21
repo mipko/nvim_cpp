@@ -156,7 +156,7 @@ return {
                         stopOnEntry = false,
                         console = "internalConsole",
                         enableSyntheticChildDebugging = true,
-
+                    
                         initCommands = {
                             "settings set target.x86-disassembly-flavor intel",
                         },
@@ -240,3 +240,4 @@ return {
         require("core.lowlevel").setup()
     end,
 }
+

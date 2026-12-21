@@ -14,7 +14,7 @@ local function contents(v)
         rows[#rows+1]={text=clean(text),detail=detail}
     end
     local p=v.plan
-    add((v.unmanaged and "CMAKE • unmanaged session" or v.state).."   "
+    add((v.unmanaged and "CMAKE • unmanaged session" or v.state=="STALE" and "Verification required" or v.state).."   "
         ..(p and p.metadata.name or vim.fs.basename(v.root)))
     add(v.root)
     add("Preset  "..(v.preset or "(none)").."    Configuration  "

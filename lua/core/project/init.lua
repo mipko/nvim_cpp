@@ -114,7 +114,7 @@ end
 -- Activate the new workspace
 -- ==========================================
 
-local function activate_project(root, project)
+local function activate_project(root, project, files)
     local source = fs.joinpath(root, "main.cpp")
     local tab=api.nvim_get_current_tabpage()
     vim.t.cpp_creating=root
@@ -137,17 +137,24 @@ local function activate_project(root, project)
     )
 
     local baseline=require("core.project.baseline")
-    local ok,initial=pcall(baseline.inspect,root)
+    local verification=require("core.project.verification")
+    local initial=baseline.inspect(root)
+    for _,rel in ipairs({".project.json","CMakeLists.txt","CMakePresets.json","cmake/targets.cmake"}) do
+        assert(files[rel]==initial.files[rel],"Generated project changed before activation")
+    end
     cmake.use_preset(
         project.default_preset,
         false,
         function(p)
-            if ok and initial.state=="missing" and p and p.last_discovery then
-                local saved,why=pcall(baseline.publish,initial,p,"create")
-                if not saved then
-                    if initial.journal then require("core.project.journal").abort(initial.journal) end
-                    notify("Project created. Baseline unavailable. "..tostring(why),vim.log.levels.WARN)
-                end
+            local ok,why=pcall(function()
+                verification.check(p)
+                assert(initial.state=="missing" and not initial.revision,"Review the previous baseline with :ProjectSync")
+                baseline.publish(initial,p,"create")
+            end)
+            if not ok then
+                p.ready=false
+                p.verification={code="initialization",message=type(why)=="table" and why.code or tostring(why)}
+                error("Project verification required",0)
             end
             notify(
                 project.name
@@ -158,11 +165,15 @@ local function activate_project(root, project)
         function(status, err)
             if api.nvim_tabpage_is_valid(tab) then vim.t[tab].cpp_creating=nil end
             if status ~= "completed" then
+                local ctx=cmake.project_context()
+                if ctx and ctx.root==root and ctx.verification and tab==api.nvim_get_current_tabpage() then
+                    return verification.open(ctx,project.default_preset,ctx.verification)
+                end
                 notify("Project files preserved. Configure " .. status .. ": " .. tostring(err),
                     vim.log.levels.WARN)
             end
         end,
-        root
+        root, initial
     )
 end
 
@@ -209,10 +220,11 @@ local function create_project(values)
             pcall(
                 activate_project,
                 result.root,
-                project
+                project, files
             )
 
         if not activated then
+            vim.t.cpp_creating=nil
             notify(
                 "Project created at:\n"
                 .. result.root

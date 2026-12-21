@@ -25,6 +25,7 @@ local function create(p,done,review)
         if v.generator~="" then vim.list_extend(args,{"-G",v.generator}) end
         local multi=(v.generator~="" and v.generator or vim.env.CMAKE_GENERATOR)=="Ninja Multi-Config"
         if v.config~="" and not multi then table.insert(args,"-DCMAKE_BUILD_TYPE="..v.config) end
+        assert(v.compiler=="" or v.toolchain=="","Use a compiler or a toolchain file, not both")
         if v.compiler~="" then table.insert(args,"-DCMAKE_CXX_COMPILER="..v.compiler) end
         if v.toolchain~="" then table.insert(args,"-DCMAKE_TOOLCHAIN_FILE="..P.path(p.root,v.toolchain)) end
         for var in v.vars:gmatch("[^,]+") do
@@ -34,6 +35,7 @@ local function create(p,done,review)
         end
         return {name=v.name,label=v.name,new=true,tree=true,dir=dir,args=args,
             generator=v.generator~="" and v.generator or nil,compilerPath=v.compiler~="" and v.compiler or nil,
+            toolchain=v.toolchain~="" and P.path(p.root,v.toolchain) or nil,
             selected=multi and v.config~="" and v.config or nil}
     end
     ui.open({title="Create Build Configuration",subtitle=p.name.."   •   "..p.root,
@@ -49,7 +51,7 @@ local function create(p,done,review)
         on_submit=function(v) done(spec(v)) end})
 end
 
-function M.paths(p,done,review,reason)
+function M.paths(p,done,review,reason,leave)
     local choices,trees={},{}
     local function try(dir)
         if trees[dir] or not uv.fs_lstat(dir.."/CMakeCache.txt") then return end
@@ -86,6 +88,7 @@ function M.paths(p,done,review,reason)
         choices=choices},function(action,i)
         if not action then return end
         local c=choices[i][1]
+        if c=="Cancel" or leave and not leave() then return end
         if trees[c] then return attach(c) end
         if c:match("^Create") then return create(p,done,review) end
         if c:match("^Browse") then return require("core.project.browser").open({start=p.root,readonly=true,on_select=attach}) end
@@ -95,8 +98,11 @@ function M.paths(p,done,review,reason)
     end)
 end
 
-function M.choose(p,done,review)
+function M.choose(p,done,review,compiler)
     local ok,c=pcall(config.catalog,p.root)
+    if compiler and ok and not c.reason then
+        return require("core.project.compiler_dialog").open(p,c,done,function(leave) M.paths(p,done,nil,nil,leave) end)
+    end
     if not ok or #c.names==0 then return M.paths(p,done,review,not ok and tostring(c) or c.reason) end
     local delivered=false
     vim.ui.select(c.names,{prompt="Select CMake Preset",active=p.preset,subtitle=p.name,

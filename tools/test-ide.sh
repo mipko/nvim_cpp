@@ -13,7 +13,13 @@ isolated_nvim() {
         XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
         XDG_CACHE_HOME="$XDG_CACHE_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" nvim "$@"
 }
-run() { isolated_nvim --headless -u NONE -i NONE -n --noplugin -l "$1"; }
+# Test files use disjoint projects. Keep their observation inventories
+# independent so earlier fixtures cannot exhaust the production record cap.
+# Restarts and fault injections within a file still see the same history.
+run() {
+    local XDG_STATE_HOME="$tmp/state/${1##*/}"
+    isolated_nvim --headless -u NONE -i NONE -n --noplugin -l "$1"
+}
 isolated_nvim --headless -u NONE -i NONE -n --noplugin -c 'lua local t={"init.lua","colors/cpp-terminal.lua"};for _,d in ipairs({"lsp","lua","tools"}) do vim.list_extend(t,vim.fn.glob(d.."/**/*.lua",false,true)) end;for _,f in ipairs(t) do local fn,e=loadfile(f);if not fn then print(e);vim.cmd("cquit 1") end end;print("Syntax OK",#t)' -c 'qa!'
 status=0
 run tools/test-ux.lua || status=1
@@ -22,6 +28,9 @@ run tools/test-terminal.lua || status=1
 run tools/test-debug-inspection.lua || status=1
 run tools/test-save-build.lua || status=1
 run tools/test-managed-flow.lua || status=1
+run tools/test-identity.lua || status=1
+run tools/test-compilers.lua || status=1
+run tools/test-f4.lua || status=1
 run tools/test-continuations.lua || status=1
 run tools/test-boundaries.lua || status=1
 run tools/test-p1.lua || status=1
@@ -42,5 +51,6 @@ run tools/test-operation-coordination.lua || status=1
 run tools/test-state-validation.lua || status=1
 run tools/test-subprojects.lua || status=1
 run tools/test-navigation.lua || status=1
+run tools/test-integration.lua || status=1
 run tools/test-release.lua || status=1
 exit "$status"

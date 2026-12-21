@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.0-rc.3
+
+- Choose a preset, compiler or toolchain and review the build directory in F4.
+- Verify compiler-specific build trees and use the selected compilation database for clangd.
+- Show source locations and launch eligibility in the build target selector.
+- Revalidate pending managed edits after identity changes and extend private verification storage without removing existing records.
+
 ## v1.2.0-rc.2
 
 - Verify launcher lookup and offer optional PATH setup for Fish, Bash and Zsh.

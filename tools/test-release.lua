@@ -8,10 +8,14 @@ enable_testing()
 add_test(NAME result COMMAND Sample)
 ]],true)
     local selections=0
-    mock(vim.ui,"select",function(options,_,callback)
-        assert(vim.tbl_contains(options,"gcc-debug"))
+    mock(require("core.project.dialog"),"open",function(form)
+        local options=vim.tbl_map(function(item) return item.value end,form.fields[1].options)
+        assert(form.title=="Build Configuration" and vim.tbl_contains(options,"gcc-debug"))
         selections=selections+1
-        callback("gcc-debug")
+        local values={preset="gcc-debug",compiler="default"}
+        form.on_change(values,"preset")
+        form.validate(values)
+        form.on_submit(values)
     end)
     mock(vim,"system",function(args,opt,cb)
         assert(opt.cwd==h.root and (args[1]=="cmake" or args[1]=="ctest"))

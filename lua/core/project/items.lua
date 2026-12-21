@@ -326,7 +326,7 @@ end
 -- Execute Add Item transaction
 -- ==========================================
 
-local function apply(root, old_model, values, guard)
+local function apply(root, old_model, values, guard, resumed)
     if busy then
         return notify("Project update is in progress.")
     end
@@ -355,6 +355,21 @@ local function apply(root, old_model, values, guard)
 
     local preset =
         context.preset or old_model.default_preset
+
+    if not resumed then
+        local verification=require("core.project.verification")
+        local problem=verification.problem(context,preset)
+        if problem then
+            local saved=vim.deepcopy(values)
+            local _,files=M.plan(old_model,saved)
+            local function check()
+                if guard then assert(guard(files)) end
+                assert(tx.check_update(root,old_model,files))
+            end
+            return verification.open(context,preset,problem,{files=files,check=check,
+                resume=function() apply(root,old_model,saved,guard,true) end})
+        end
+    end
 
     local permit
     busy = true
@@ -454,6 +469,9 @@ function M.open(guard)
         )
     end
 
+    if context.tree then
+        return notify("Select a native preset in F4 before adding project files.",vim.log.levels.WARN)
+    end
     local root = uv.fs_realpath(context.root)
 
     if not root then
@@ -483,6 +501,9 @@ function M.open(guard)
         )
     end
 
+    local identity=require("core.execution").identity
+    local original,tab=identity(root),vim.api.nvim_get_current_tabpage()
+    local submitted=false
     local targets = {}
 
     for _, target in ipairs(project.targets) do
@@ -600,6 +621,13 @@ function M.open(guard)
                     return nil
                 end,
         on_submit = function(values)
+            if submitted then return end
+            submitted=true
+            local live=cmake.project_context()
+            if not live or live.root~=root or identity(root)~=original or tab~=vim.api.nvim_get_current_tabpage()
+                or live.preset~=context.preset or live.target~=context.target or live.epoch~=context.epoch then
+                return notify("Project changed. Reopen Add Item.",vim.log.levels.WARN)
+            end
             apply(
                 root,
                 project,

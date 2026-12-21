@@ -6,6 +6,10 @@ function M.identity(st)
     return table.concat({st.dev,st.ino,st.birthtime.sec,st.birthtime.nsec},":")
 end
 
+function M.valid_identity(value)
+    return type(value)=="string" and value:match("^%d+:%d+:%-?%d+:%d+$")~=nil
+end
+
 function M.stamp(st)
     return table.concat({M.identity(st),st.size,st.mtime.sec,st.mtime.nsec,
         st.ctime.sec,st.ctime.nsec},":")

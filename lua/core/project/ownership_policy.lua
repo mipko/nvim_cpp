@@ -86,7 +86,27 @@ local function edge_reason(target,managed,links,modules)
     end
 end
 
-local function declaration_reason(x,m,fields,lines,links,modules)
+-- Reconciliation deliberately leaves a missing historical header uncertain.
+-- For an exact controlled transition only, check that the new declaration
+-- is a strict subset of the agreed list and the entire remaining set is seen.
+local function detached(item,m,x,root)
+    if item.theirs.state~="not_observed" or item.base.state~="known"
+        or #m.headers>=#item.base.value then return false end
+    local prior={}
+    for _,path in ipairs(item.base.value) do prior[path]=true end
+    for _,path in ipairs(m.headers) do if not prior[path] then return false end end
+    local expected={}
+    for _,paths in ipairs({m.sources,m.headers}) do
+        for _,path in ipairs(paths) do expected[root.."/"..path]=true end
+    end
+    for _,file in ipairs(x.details.membership) do
+        if file.location~="workspace" or file.generated or not expected[file.path] then return false end
+        expected[file.path]=nil
+    end
+    return not next(expected)
+end
+
+local function declaration_reason(x,m,fields,lines,links,modules,controlledRoot)
     if not x then return "conditional or unavailable declaration" end
     if not fields or fields.identity.reason~="high" then return "ambiguous or incompatible declaration" end
     local d=x.declaration
@@ -106,14 +126,16 @@ local function declaration_reason(x,m,fields,lines,links,modules)
         local item=fields[field]
         if not item or (item.theirs.state~="known" and item.theirs.state~="empty")
             or not vim.deep_equal(item.ours,item.theirs) then
-            return field.." inconsistent or unavailable"
+            if not (controlledRoot and field=="headers" and item and detached(item,m,x,controlledRoot)) then
+                return field.." inconsistent or unavailable"
+            end
         end
     end
     return edge_reason(x,m,links,modules)
 end
 
 -- Managed is assigned only by the service after validating an exact decision.
-function M.classify(plan,fragment,proof)
+function M.classify(plan,fragment,proof,controlled)
     local out={targets={},reasons={},incoming={},eligible=plan.manifest=="valid"
         and plan.freshness=="verified",physical=false}
     local lines=vim.split(fragment or "","\n",{plain=true})
@@ -144,7 +166,7 @@ function M.classify(plan,fragment,proof)
     local modules=standard_modules(plan,observed)
     for _,name in ipairs(require("core.project.reconciliation_match").names(plan.managedTargets)) do
         local m=plan.managedTargets[name]
-        local reason=declaration_reason(observed[name],m,common[name],lines,proof and proof[name],modules)
+        local reason=declaration_reason(observed[name],m,common[name],lines,proof and proof[name],modules,controlled and plan.context.root)
         local unknown=not observed[name] or plan.freshness~="verified"
         if reason then
             out.eligible=false

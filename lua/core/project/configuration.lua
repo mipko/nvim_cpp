@@ -165,14 +165,25 @@ function M.load(p)
     p.revision=false
     if bytes then
         local v=decode(bytes)
-        fields(v,{schema=true,root=true,identity=true,preset=true,target=true,launch=true,build=true,dir=true,tree=true,configuration=true,link=true})
-        assert(v.schema==1 and v.root==p.root and v.identity==p.identity,"Stale project identity")
+        fields(v,{schema=true,root=true,identity=true,preset=true,target=true,launch=true,build=true,dir=true,tree=true,configuration=true,link=true,variant=true})
+        assert(v.schema==1 and v.root==p.root and IO.valid_identity(v.identity) and IO.valid_identity(v.build),
+            "Invalid preference context")
         values(v)
         local dir=v.dir or p.root.."/build/"..v.preset
         M.check_path(dir)
+        -- Retain only a compare-and-swap revision and diagnostics on
+        -- identity loss. Do not activate the old target, launch or tree.
+        p.revision=IO.stamp(s)..":"..vim.fn.sha256(bytes)
+        p.previous={rootIdentity=v.identity,buildIdentity=v.build,build_dir=dir,preset=v.preset}
+        assert(v.identity==p.identity,"Stale project identity")
         local id=require("core.execution").identity(dir)
         assert(id and id==v.build,"Stale build identity")
-        p.revision=IO.stamp(s)..":"..vim.fn.sha256(bytes)
+        if v.variant then
+            assert(v.tree==true and v.dir and type(v.variant)=="table","Invalid compiler selection")
+            local compilers=require("core.project.compilers")
+            compilers.saved(v.preset,v.variant,assert(M.cache(p.root,dir),"Missing compiler cache"))
+            p.variant=v.variant
+        end
         p.preset,p.target,p.launch=v.preset,v.target,v.launch
         p.dir,p.tree,p.configuration,p.link=dir,v.tree,v.configuration,v.link
         return
@@ -201,7 +212,7 @@ function M.save(p)
     local file=vim.fn.sha256(p.root)..".json"
     local build=assert(execution.identity(p.dir or p.root.."/build/"..p.preset))
     local data=vim.json.encode({schema=1,identity=p.identity,root=p.root,preset=p.preset,
-        target=p.target,launch=p.launch,build=build,dir=p.dir,tree=p.tree,configuration=p.configuration,link=p.link})
+        target=p.target,launch=p.launch,build=build,dir=p.dir,tree=p.tree,configuration=p.configuration,link=p.link,variant=p.variant})
     IO.replace(dir,file,data,p.revision,16384,check,function()
         assert(directory(false)==dir and execution.identity(p.root)==p.identity
             and execution.identity(p.dir or p.root.."/build/"..p.preset)==build,"Context replaced")

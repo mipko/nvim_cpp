@@ -24,6 +24,20 @@ local function current(root,extra)
     for rel in pairs(extra or {}) do files[rel]=read(root,rel) end
     return files
 end
+-- Restrict automatic reconstruction to the closed native template.
+-- This proves representation only, never authority to edit or execute.
+function M.native(root)
+    local ok,match=pcall(function()
+        local files=current(root)
+        local m,fragment=require("core.project.ownership_policy").manifest(files[manifest])
+        local g=require("core.project.generator")
+        return files["CMakeLists.txt"]==g.cmake_lists(m) and files["cmake/targets.cmake"]==fragment
+            and not files["CMakeUserPresets.json"]
+            and vim.deep_equal(C.decode(files["CMakePresets.json"]),C.decode(g.presets(m)))
+    end)
+    return ok and match
+end
+
 local function private(data)
     local dir=C.directory(true)
     local bytes=vim.json.encode(data)

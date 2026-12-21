@@ -30,3 +30,4 @@ end, { desc = "Next diagnostic" })
 
 map("n", "<leader>e", vim.diagnostic.open_float,
     { desc = "Show diagnostic" })
+
