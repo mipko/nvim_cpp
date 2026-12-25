@@ -294,6 +294,15 @@ local function verify_source(record)
     )
 end
 
+function M.internal(root,path)
+    local kind=file_kind(path)
+    assert(kind,"Choose a C++ source or header.")
+    local record={internal=true,kind=kind,project_root=root,source=path,destination=relative_to(root,path)}
+    verify_source(record)
+    check_boundary(root,fs.dirname(path))
+    return record
+end
+
 local function read_external(record)
     verify_source(record)
 

@@ -1,0 +1,166 @@
+-- A scrolling body for dialog.popup. Controls belong to the body or the
+-- pinned action row, never to the editor behind the dialog.
+local M={}
+local api=vim.api
+local ui=require("core.project.dialog")
+local S=require("core.project.surface")
+local width=vim.fn.strdisplaywidth
+
+function M.width(n)
+    local dock=vim.t.cpp_dock
+    if vim.o.columns>=100 and dock and api.nvim_win_is_valid(dock) then
+        local room=vim.o.columns-api.nvim_win_get_width(dock)-5
+        if room>=52 then n=math.min(n,room) end
+    end
+    return math.min(n,vim.o.columns-4)
+end
+
+local function chunks(text,n,emit)
+    for _,line in ipairs(vim.split(vim.fn.strtrans(text),"\n",{plain=true})) do
+        while width(line)>n do
+            local k=n
+            while k>1 and width(vim.fn.strcharpart(line,0,k))>n do k=k-1 end
+            local prefix=vim.fn.strcharpart(line,0,k)
+            local split=prefix:match("^.*() ")
+            if split and split>n/2 then prefix=prefix:sub(1,split) end
+            emit(prefix)
+            line=line:sub(#prefix+1)
+        end
+        emit(line)
+    end
+end
+
+function M.open(spec)
+    local z=spec.z or 84
+    local d,finish=ui.popup(spec.title,M.width(spec.width or 80),10,function(action)
+        if action then
+            local ok,err=pcall(action)
+            if not ok then ui.notify(err,vim.log.levels.ERROR) end
+        elseif spec.cancel then spec.cancel() end
+    end,z)
+    d.focus,d.top=spec.focus,1
+    local function here() return api.nvim_get_current_win()==d.win and not d.closed end
+    function d:close(fn)
+        if not here() then return end
+        self.closed=true
+        finish(fn)
+    end
+    function d:line(text,hl,focus)
+        local first=true
+        chunks(text or "",self.w-4,function(part)
+            local prefix=focus and first and "> " or "  "
+            first=false
+            self.rows[#self.rows+1]={{prefix..part,hl},focus=focus}
+            if focus and not self.at then self.at=#self.rows end
+        end)
+    end
+    function d:gap()
+        if not self.compact then self:line() end
+    end
+    function d:control(id,action)
+        assert(not self.actions[id],id)
+        self.actions[id]=action
+        self.order[#self.order+1]=id
+    end
+    function d:button(id,label,fn,style,disabled)
+        if not disabled then self:control(id,fn) end
+        local selected=id==self.focus and not disabled
+        local str=(selected and "> " or "  ")..label.."  "
+        table.insert(self.buttons,{str,disabled and "IdeMuted" or selected and "IdeFocus" or style or "IdeField"})
+    end
+    local function draw(scroll)
+        if d.closed or not api.nvim_win_is_valid(d.win) then return end
+        d.w=M.width(spec.width or 80)
+        d.compact=vim.o.lines<27 or d.w<65
+        d.rows,d.buttons,d.order,d.actions,d.at={},{},{},{},nil
+        d:gap()
+        spec.draw(d)
+        d:gap()
+        local footer=(d.compact and 3 or 5)+(spec.warning and 1 or 0)
+        local cfg=S.geometry(spec.title,d.w,#d.rows+footer,z)
+        api.nvim_win_set_config(d.win,cfg)
+        local count=math.max(1,cfg.height-footer)
+        d.page=count
+        if not scroll and d.at then d.top=math.min(d.at,math.max(d.top,d.at-count+1)) end
+        d.top=math.max(1,math.min(#d.rows-count+1,d.top))
+        local rows={}
+        for i=d.top,d.top+count-1 do rows[#rows+1]=d.rows[i] or {} end
+        if #d.rows>count then
+            rows[#rows+1]={{("  %d-%d / %d   PgUp/PgDn  More %s"):format(d.top,d.top+count-1,#d.rows,
+                d.top==1 and "below" or d.top+count>#d.rows and "above" or "above/below"),"IdeAccent"}}
+        else rows[#rows+1]=S.rule(d.w) end
+        if spec.warning then rows[#rows+1]={{"  "..spec.warning,"IdeError"}} end
+        local used=0
+        for _,b in ipairs(d.buttons) do used=used+width(b[1])+1 end
+        local bar={{string.rep(" ",math.max(0,d.w-1-used))}}
+        for _,b in ipairs(d.buttons) do bar[#bar+1]=b bar[#bar+1]={" "} end
+        rows[#rows+1]=bar
+        if not d.compact then rows[#rows+1]={} end
+        rows[#rows+1]={{"  "..S.fit(d.hint or "Tab Move   Enter Activate   Esc Cancel",d.w-3),"IdeLabel"}}
+        if not d.compact then rows[#rows+1]={} end
+        S.paint(d.buf,rows)
+        d.row=d.at and d.at-d.top+1 or 1
+        api.nvim_win_set_cursor(d.win,{1,0})
+        if d.editor and api.nvim_win_is_valid(d.editor) then
+            api.nvim_win_set_config(d.editor,{relative="win",win=d.win,row=d.row-1,col=2,height=1,width=d.w-4})
+        end
+    end
+    d.render=draw
+    local function step(delta)
+        local pos=1
+        for i,id in ipairs(d.order) do if id==d.focus then pos=i end end
+        d.focus=d.order[(pos-1+delta)%#d.order+1]
+        draw()
+    end
+    function d:input(id,value,set)
+        self:line(S.fit(value,self.w-4,true),"IdeField",self.focus==id)
+        self:control(id,function()
+            ui.edit(d,d.row,2,d.w-4,value,function(text,delta)
+                set(text or value)
+                draw()
+                if type(delta)=="number" and delta~=0 then step(delta) end
+                if delta=="help" then require("core.context").show() end
+            end,function(text) set(text) draw() end,nil,{help=true})
+        end)
+    end
+    local function bind(k,desc,fn)
+        vim.keymap.set("n",k,function() if here() then fn() end end,
+            {buffer=d.buf,nowait=true,silent=true,desc=desc})
+    end
+    for _,k in ipairs({"<Esc>","<C-q>","q","<C-c>"}) do bind(k,"Close",function() d:close() end) end
+    for k,delta in pairs({["<Tab>"]=1,["<S-Tab>"]=-1,["<Left>"]=-1,["<Right>"]=1}) do
+        bind(k,"Move focus",function() step(delta) end)
+    end
+    for k,delta in pairs({j=1,k=-1,["<Down>"]=1,["<Up>"]=-1,["<PageDown>"]=1,["<PageUp>"]=-1}) do
+        local page=k:find("Page")
+        bind(k,page and "Scroll a page" or spec.move and "Move selection" or "Scroll",function()
+            if not page and spec.move then spec.move(d,delta) draw()
+            else d.top=d.top+delta*(page and math.max(1,d.page-1) or 1) draw(true) end
+        end)
+    end
+    local function enter()
+        if d.actions[d.focus] then d.actions[d.focus]() end
+    end
+    bind("<CR>","Activate focused control",enter)
+    bind("<Space>","Activate focused control",enter)
+    if spec.help then bind("<F1>","Close help",function() d:close() end) end
+    -- Stop native edits, operator prefixes and workspace actions leaking
+    -- through a help sheet or a destructive confirmation.
+    for _,k in ipairs({"<C-w>","<C-s>","<C-Down>","<C-Up>","<C-Left>","<C-Right>",
+        "i","a","d","x","o","r","g","/","<Del>","<F2>","<F3>","<F4>","<F5>","<F6>","<F7>","<F8>","<F9>","<F10>","<F11>","<F12>"}) do
+        vim.keymap.set("n",k,"<Nop>",{buffer=d.buf,nowait=true})
+    end
+    api.nvim_create_autocmd("VimResized",{buffer=d.buf,callback=function() draw() end})
+    draw()
+    if spec.edit then enter() end
+    return d
+end
+
+function M.message(title,lines)
+    return M.open({title=title,focus="close",z=125,draw=function(d)
+        for _,line in ipairs(lines) do d:line(line) end
+        d:button("close","Close",function() d:close() end)
+        d.hint="Up/Down Scroll   Enter / Esc Close"
+    end})
+end
+return M

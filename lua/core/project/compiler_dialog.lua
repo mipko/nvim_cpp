@@ -24,7 +24,7 @@ local function warning(s,compiler,done)
         actions={"Back","Use project default","Continue"},focus=1},done)
 end
 
-function M.open(p,catalog,done,advanced)
+function M.open(p,catalog,done,advanced,back)
     local root,entries=p.root,catalog.entries
     local native=require("core.project.baseline").native(root)
     local options,drivers={},{}
@@ -60,7 +60,7 @@ function M.open(p,catalog,done,advanced)
         if not entries[option.value].problem then initial=option.value break end
     end
     if entries[p.preset] and not entries[p.preset].problem and (not p.variant or current) then initial=p.preset end
-    local form={title="Build Configuration",project=p.name,root=root,choices=choices,options=options,
+    local form={title="Build Configuration",review=back~=nil,on_cancel=back,project=p.name,root=root,choices=choices,options=options,
         focus=#options>1 and "preset" or "compiler",fields={
             {name="preset",options=options,default=initial},{name="compiler",options=choices,default=selected},
             {name="mode",default=custom and current.file and "file" or "pair"},
@@ -251,7 +251,7 @@ function M.open(p,catalog,done,advanced)
             vim.keymap.set("n",k,function() if valid() then fn() end end,{buffer=d.buf,silent=true,nowait=true})
         end
         for _,k in ipairs({"<CR>","<Space>"}) do bind(k,enter) end
-        for _,k in ipairs({"<Esc>","<C-c>","q"}) do
+        for _,k in ipairs({"<Esc>","<C-c>","q","<C-q>"}) do
             vim.keymap.set("n",k,function()
                 if not d.closed and api.nvim_get_current_win()==d.win then close(d) end
             end,{buffer=d.buf,silent=true,nowait=true})

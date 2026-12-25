@@ -15,6 +15,8 @@ function M.details(d)
         for _,o in ipairs(f.choices) do if o.value==v.compiler then lines[#lines+1]=o.label end end
     end
     if d.error or f.conflict then lines[#lines+1]={d.error or f.conflict,"IdeWarn"} end
+    vim.list_extend(lines,{"",{"Build Configuration keys","IdeAccent"},
+        "Tab  Change field    Up/Down  Choose compiler","Enter  Activate field    Ctrl+S  "..(f.review and "Review" or "Configure").."    Esc  Cancel"})
     require("core.project.dialog").review({title="Configuration details",lines=lines,decision=true,
         actions={"Back"}},function() end)
 end
@@ -120,20 +122,21 @@ function M.draw(d)
     local function foot(text,hl) footer[#footer+1]={{"  "..S.fit(text,n),hl or "IdeLabel"}} end
     if errorText then foot(errorText,"IdeWarn") end
     if not tiny then footer[#footer+1]=S.rule(w) end
-    local action=({preset="open list",compiler="select",mode="switch",advanced="open",submit="configure",cancel="cancel"})[d.focus] or "edit"
+    local verb=f.review and "Review" or "Configure"
+    local action=({preset="open list",compiler="select",mode="switch",advanced="open",submit=verb:lower(),cancel="cancel"})[d.focus] or "edit"
     if d.editing then
         foot("Tab / Shift+Tab  Accept and move")
         foot("Enter / Ctrl+S  Accept    Esc  Restore")
     else
         foot((n>=66 and "Tab / Shift+Tab: field    Up/Down: choice    Enter: " or "Tab/S-Tab Field  Up/Down Choice  Enter ")..action)
-        foot("Ctrl+S: Configure    Esc: Cancel    ? Details")
+        foot("Ctrl+S: "..verb.."    Esc: Cancel    ? Details")
         footer[#footer].hits={{39,49,"details"}}
     end
     if space then footer[#footer+1]={} end
     local buttons={{"  "},hits={}}
     local used=2
     for _,item in ipairs({{"advanced",n>=60 and "Other build configurations" or "Other configurations"},
-        {"cancel","Cancel"},{"submit","Configure"}}) do
+        {"cancel","Cancel"},{"submit",verb}}) do
         local name=item[1]
         order[#order+1]=name
         local focused=name==d.focus

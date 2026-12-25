@@ -27,6 +27,7 @@ run tools/test-universal.lua || status=1
 run tools/test-terminal.lua || status=1
 run tools/test-debug-inspection.lua || status=1
 run tools/test-save-build.lua || status=1
+run tools/test-insert.lua || status=1
 run tools/test-managed-flow.lua || status=1
 run tools/test-identity.lua || status=1
 run tools/test-compilers.lua || status=1
@@ -51,6 +52,8 @@ run tools/test-operation-coordination.lua || status=1
 run tools/test-state-validation.lua || status=1
 run tools/test-subprojects.lua || status=1
 run tools/test-navigation.lua || status=1
+run tools/test-tree.lua || status=1
+run tools/test-external-add.lua || status=1
 run tools/test-integration.lua || status=1
 run tools/test-release.lua || status=1
 exit "$status"

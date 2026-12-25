@@ -366,7 +366,7 @@ function M.setup()
             M.draw()
         end,"Move selection")
     end
-    bind({"?"},function()
+    bind({"K"},function()
         dialog.review({title="Memory Inspector",lines={title(history[pos]),
             snapshot and snapshot.start.." - "..B.add(snapshot.start,snapshot.count-1) or "No snapshot",
             "Ctrl+k / [b Older     Ctrl+j / ]b Newer","[ / ] Page    j/k Row   h/l Byte   Home Anchor",

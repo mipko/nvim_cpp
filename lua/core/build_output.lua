@@ -110,8 +110,8 @@ function M.start(op,phase)
         vim.wo[win].number=false
         vim.wo[win].relativenumber=false
         vim.wo[win].signcolumn="no"
-        vim.keymap.set("n","<CR>",function() if job.qf then diagnostics(job) end end,{buffer=buf})
-        vim.keymap.set("n","q",workspace.close,{buffer=buf})
+        vim.keymap.set("n","<CR>",function() if job.qf then diagnostics(job) end end,{buffer=buf,desc="Open diagnostics when available"})
+        vim.keymap.set("n","q",workspace.close,{buffer=buf,desc="Hide build output"})
         if api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) else workspace.focus() end
         workspace.paint()
         draw(job,phase.."...")

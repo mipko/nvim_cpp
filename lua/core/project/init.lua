@@ -669,16 +669,20 @@ function M.setup()
         }
     )
 
-        api.nvim_create_user_command(
+    local function contextual_add()
+        local ok,why=pcall(require("core.project.structure").add)
+        if not ok then notify(why,vim.log.levels.WARN) end
+    end
+    api.nvim_create_user_command(
         "ProjectAdd",
-        M.add,
+        contextual_add,
         {}
     )
 
     vim.keymap.set(
         "n",
         "<leader>ja",
-        M.add,
+        contextual_add,
         {
             silent = true,
             desc = "Add item to project",

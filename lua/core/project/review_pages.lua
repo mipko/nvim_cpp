@@ -22,6 +22,7 @@ return function(title,epoch,invalidate)
         s.win=api.nvim_open_win(s.buf,true,{relative="editor",border="rounded",style="minimal",
             width=w,height=h,row=math.floor((vim.o.lines-h-2)/2),col=math.floor((vim.o.columns-w-2)/2),title=" "..title.." ",title_pos="center"})
         vim.w[s.win].project_review=true
+        require("core.project.surface").style(s.win)
         vim.wo[s.win].wrap=true
         current=s
         local function render(page)
@@ -47,7 +48,7 @@ return function(title,epoch,invalidate)
         end
         bind("]",function() render(s.page+1) end)
         bind("[",function() render(s.page-1) end)
-        for _,key in ipairs({"q","<Esc>","<C-c>"}) do bind(key,function() close() invalidate() end) end
+        for _,key in ipairs({"q","<Esc>","<C-c>","<C-q>"}) do bind(key,function() close() invalidate() end) end
         for key,fn in pairs(actions) do bind(key,fn) end
         api.nvim_create_autocmd("WinClosed",{once=true,pattern=tostring(s.win),callback=function()
             if current==s then current=nil invalidate() end

@@ -225,7 +225,7 @@ local function execute(p, args, callback, diagnostics, done)
                 end
 
                 if result.code ~= 0 then
-                    if not stream then
+                    if not stream and not op.inline_diagnostics then
                         local origin=vim.api.nvim_get_current_win()
                         vim.cmd("botright copen")
                         if vim.api.nvim_win_is_valid(origin) then vim.api.nvim_set_current_win(origin) end
@@ -1478,6 +1478,7 @@ local function launch(p, executable)
     end
 
     runtime.job = job
+    require("core.context").attach(buf,"Runtime Output")
 
     vim.bo[buf].buflisted = false
 
@@ -1517,7 +1518,7 @@ function M.debug_start(session)
         bo.bufhidden="hide"
         bo.undolevels=-1
         bo.filetype="cpp_runtime"
-        vim.keymap.set("n","q",M.toggle_output,{buffer=runtime.buf})
+        vim.keymap.set("n","q",M.toggle_output,{buffer=runtime.buf,desc="Hide program output"})
     end
     runtime.counter=runtime.counter+1
     runtime.job,runtime.session=nil,session
@@ -2035,7 +2036,7 @@ function M.refresh_project(root, preset, on_ready, removed_targets, done, permit
     return configure(p, preset, on_ready, done, removed_targets)
 end
 
-function M.refresh_mutation(root, permit, removed)
+function M.refresh_mutation(root, permit, removed, after)
     ownership.stale(root)
     permit.project.ready = false
     local ok, err = pcall(vim.cmd, "checktime")
@@ -2059,6 +2060,10 @@ function M.refresh_mutation(root, permit, removed)
             local recorded,problem=pcall(require("core.project.baseline").after_edit,permit.project)
             if not recorded then return notify("Project changed. Baseline unavailable. "..tostring(problem),vim.log.levels.WARN) end
             notify("Project changes committed. CMake refreshed.")
+            if after then
+                local completed,reason=pcall(after)
+                if not completed then notify("Changes committed. Check the refreshed project: "..tostring(reason),vim.log.levels.WARN) end
+            end
         else
             require("core.project.journal").finish(permit.journal,"refresh_failed")
             notify("Project changes committed, refresh " .. status .. ": " .. tostring(err),
@@ -2084,10 +2089,19 @@ function M.cancel()
     if runtime_running() then M.stop_program() end
 end
 
-function M.integration(root,s,ready,done,before)
+function M.integration_variant(root)
+    local p=project(true)
+    if p and p.root==root and p.ready and p.variant then
+        local ok,s=pcall(compilers.restore,p)
+        if ok then return s end
+    end
+end
+
+function M.integration(root,s,ready,done,before,inline_diagnostics)
     local p=project(true)
     if not p or p.root~=root then return outcome(done,"cancelled","Project changed") end
     local op,err=execution.begin(p,"Verify project",true)
+    if op then op.inline_diagnostics=inline_diagnostics end
     if not op then return outcome(done,"rejected",err) end
     local ok,why=pcall(before)
     if not ok then return outcome(done,"failed",tostring(why)) end
@@ -2194,10 +2208,11 @@ function M.setup()
         vim.cmd("copen")
     end, "Analysis results")
 
-    map("<F4>", M.select_preset, "Build configuration")
-    map("<F6>", M.run, "Build & Run")
-    map("<F7>", M.build, "Build")
-    map("<F8>", M.test, "Run tests")
+    local function_key = require("core.context").function_key
+    function_key(4, M.select_preset, "Build configuration")
+    function_key(6, M.run, "Build & Run")
+    function_key(7, M.build, "Build")
+    function_key(8, M.test, "Run tests")
 
     map("<leader>bp", M.select_preset, "Preset")
     map("<leader>bc", M.configure, "Configure")

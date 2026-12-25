@@ -5,7 +5,7 @@ local ui=require("core.project.dialog")
 local uv=vim.uv
 local function warn(err) ui.notify(tostring(err),vim.log.levels.WARN) end
 
-local function create(p,done,review)
+local function create(p,done,review,back)
     local options={{label="Use CMake default",value=""}}
     local ok,generators=pcall(P.generators,p.root)
     if not ok then return warn(generators) end
@@ -38,7 +38,7 @@ local function create(p,done,review)
             toolchain=v.toolchain~="" and P.path(p.root,v.toolchain) or nil,
             selected=multi and v.config~="" and v.config or nil}
     end
-    ui.open({title="Create Build Configuration",subtitle=p.name.."   •   "..p.root,
+    ui.open({title="Create Build Configuration",on_cancel=back,subtitle=p.name.."   •   "..p.root,
         summary={"Separate build tree. CMake and preset files stay unchanged.","Blank options use CMake defaults."},
         fields={{type="input",name="name",label="Name",default="Local",required=true},
             {type="directory",name="dir",label="Build directory",default=p.root.."/out/ide",required=true},
@@ -51,7 +51,7 @@ local function create(p,done,review)
         on_submit=function(v) done(spec(v)) end})
 end
 
-function M.paths(p,done,review,reason,leave)
+function M.paths(p,done,review,reason,leave,back)
     local choices,trees={},{}
     local function try(dir)
         if trees[dir] or not uv.fs_lstat(dir.."/CMakeCache.txt") then return end
@@ -86,14 +86,15 @@ function M.paths(p,done,review,reason,leave)
         project=p.name,root=p.root,lines={{reason and vim.fn.strcharpart(tostring(reason):gsub("^.-%.lua:%d+: ",""),0,124)
             or found and "Existing build directories" or "No available configure presets. Choose how to configure.","IdeWarn"},""},
         choices=choices},function(action,i)
-        if not action then return end
+        if not action then if back and not leave then back() end return end
         local c=choices[i][1]
         if c=="Cancel" or leave and not leave() then return end
+        if c=="Open without conversion" then if back then back() end return end
         if trees[c] then return attach(c) end
-        if c:match("^Create") then return create(p,done,review) end
-        if c:match("^Browse") then return require("core.project.browser").open({start=p.root,readonly=true,on_select=attach}) end
+        if c:match("^Create") then return create(p,done,review,back) end
+        if c:match("^Browse") then return require("core.project.browser").open({start=p.root,readonly=true,on_select=attach,on_cancel=back}) end
         if c=="View preset errors" then
-            ui.review({title="Preset Errors",lines=vim.split(reason,"\n"),actions={"Back"}},function() M.paths(p,done,review,reason) end)
+            ui.review({title="Preset Errors",lines=vim.split(reason,"\n"),actions={"Back"}},function() M.paths(p,done,review,reason,nil,back) end)
         end
     end)
 end

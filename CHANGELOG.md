@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0-rc.4
+
+- Create individual C++ sources, headers and pairs without converting an external CMake project.
+- Review optional conversion and target registration from Add Project Item.
+- Add contextual tree actions, directory creation, recoverable disk removal and panel help.
+- Use assigned IDE function keys from Insert mode in Source Code.
+- Keep core dialog controls accessible in compact terminals and indexed color.
+
 ## v1.2.0-rc.3
 
 - Choose a preset, compiler or toolchain and review the build directory in F4.

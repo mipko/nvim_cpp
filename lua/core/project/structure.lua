@@ -3,8 +3,17 @@ local api,uv=vim.api,vim.uv
 local V=require("core.project.navigation_model")
 local nav=require("core.project.navigation")
 local E=require("core.execution")
+local context=require("core.context")
 local S=require("core.project.surface")
 local drawers,history={},{}
+local cursor=api.nvim_create_namespace("CppTreeFocus")
+local function mark(s)
+    api.nvim_buf_clear_namespace(s.buf,cursor,0,-1)
+    local line=api.nvim_win_get_cursor(s.win)[1]
+    if s.actions[line] then
+        api.nvim_buf_set_extmark(s.buf,cursor,line-1,0,{virt_text={{">","IdeAccent"}},virt_text_pos="overlay"})
+    end
+end
 local group=api.nvim_create_augroup("ProjectExplorer",{clear=true})
 local function width() return math.min(36,math.max(20,math.floor(vim.o.columns*0.245))) end
 local function valid(s)
@@ -73,7 +82,7 @@ local function nodes(v)
     end
     -- Bound enumeration independently of the configured graph. Never follow links.
     local budget=1500
-    local function list(dir,prefix,depth)
+    local function list(dir,prefix,depth,items)
         local scan=uv.fs_scandir(dir)
         if not scan then return end
         while budget>0 do
@@ -81,22 +90,27 @@ local function nodes(v)
             if not name then break end
             budget=budget-1
             local path,rel=dir.."/"..name,prefix..name
-            if kind=="file" and not v.files[path] and (V.kind(path) or name=="CMakeLists.txt" or name==".project.json"
-                or name:match("^CMake.*%.json$") or name:match("%.cmake$") or name:match("%.md$")) then
-                add("Project files",{id=path,label=rel,file={path=path}})
-            elseif kind=="directory" and depth<4 and not children[rel] and name:sub(1,1)~="."
+            if kind=="file" and not v.files[path] and (name:sub(1,1)~="." or name==".project.json") then
+                items[#items+1]={id=path,label=name,file={path=path},loose=v.manifest and V.kind(path)}
+            elseif kind=="directory" and depth<24 and not children[rel] and name:sub(1,1)~="."
                 and name~="build" and name~="CMakeFiles" and name~="_deps" and not name:match("^cmake%-build")
-                and not uv.fs_lstat(path.."/CMakeCache.txt") then
+                and path~=v.selection.dir and not uv.fs_lstat(path.."/CMakeCache.txt") then
                 if V.regular(path.."/CMakeLists.txt") and require("core.project.metadata").root(path.."/CMakeLists.txt")==path then
-                    add("Subprojects",{id="child:"..rel,label=rel,child={root=path,identity=E.identity(path),
+                    add("Subprojects",{id="child:"..rel,label=rel,child={root=path,rel=rel,identity=E.identity(path),
                         entry=V.regular(path.."/CMakeLists.txt")}})
                 else
-                    list(path,rel.."/",depth+1)
+                    local folder={id=path,label=name,items={},directory=path}
+                    items[#items+1]=folder
+                    list(path,rel.."/",depth+1,folder.items)
                 end
             end
         end
+        table.sort(items,function(a,b)
+            if (not a.directory)==(not b.directory) then return a.label<b.label end
+            return a.directory~=nil
+        end)
     end
-    list(v.root,"",0)
+    list(v.root,"",0,sections["Project files"].items)
     local function directories(parent)
         local rows,dirs={},{}
         for _,node in ipairs(parent.items) do
@@ -107,7 +121,7 @@ local function nodes(v)
                 for part in rel:gmatch("([^/]+)/") do
                     dir=dir.."/"..part
                     if not dirs[dir] then
-                        dirs[dir]={id="dir:"..parent.id..dir,label=part,items={},directory=true}
+                        dirs[dir]={id="dir:"..parent.id..dir,label=part,items={},directory=v.root..dir}
                         group[#group+1]=dirs[dir]
                     end
                     group=dirs[dir].items
@@ -121,13 +135,18 @@ local function nodes(v)
     for _,section in ipairs(sections) do
         for _,node in ipairs(section.items) do if node.target then directories(node) end end
     end
-    directories(sections["Project files"])
+
     local missing={}
     local function check(n)
+        if n.directory then n.identity=E.identity(n.directory) end
         if n.file and not n.file.generated and not n.file.external then
             local path=n.file.path
-            if missing[path]==nil then missing[path]=not uv.fs_lstat(path) end
-            n.missing=missing[path]
+            if missing[path]==nil then
+                local st=uv.fs_lstat(path)
+                missing[path]=st and require("core.project.observation_io").identity(st) or false
+            end
+            n.identity=missing[path]
+            n.missing=not n.identity
         end
         for _,c in ipairs(n.items or {}) do check(c) end
     end
@@ -139,7 +158,8 @@ local function draw(s)
     if not valid(s) then return end
     local w=api.nvim_win_get_width(s.win)
     local old=api.nvim_win_get_cursor(s.win)[1]
-    local wanted=s.keys and s.keys[old] or s.memory.cursor
+    local wanted=s.wanted or s.keys and s.keys[old] or s.memory.cursor
+    s.wanted=nil
     local rows,actions,keys,positions,selected={},{},{},{},nil
     local query=s.query:lower()
     local dirty={}
@@ -152,7 +172,7 @@ local function draw(s)
         local prefix=string.rep("  ",math.min(depth,math.floor(w/5))).." "
         local arrow=n.items and (open and "▾ " or "▸ ") or "  "
         local current=n.file and n.file.path==s.path
-        local label=n.label
+        local label=n.label..(n.loose and " [unregistered]" or "")
         if n.file then
             if n.file.generated then label="Generated "..vim.fs.basename(label)
             elseif n.file.external then label="External "..vim.fs.basename(label)
@@ -163,7 +183,7 @@ local function draw(s)
             hl="IdeWarn"
             label=S.fit(label,w-#prefix-5).." +"
         end
-        rows[i]={{prefix..arrow,"IdeAccent"},{S.fit(label,w-#prefix-3),hl},focus=current}
+        rows[i]={{prefix..arrow,"IdeAccent"},{S.fit(label,w-#prefix-3),hl}}
         actions[i]={node=n,parent=parent,open=open}
         keys[i]=n.id
         if n.id then positions[n.id]=i end
@@ -188,7 +208,7 @@ local function draw(s)
         local i=add(n,depth,parent,open)
         if open then
             for _,c in ipairs(n.items or {}) do
-                if not c.items or #c.items>0 or c.target then display(c,depth+1,i,match) end
+                if not c.items or #c.items>0 or c.target or c.directory then display(c,depth+1,i,match) end
             end
             if n.edges and s.edges then for _,edge in ipairs(n.edges) do add({label=edge},depth+1,i) end end
         end
@@ -196,11 +216,16 @@ local function draw(s)
     display(root,0)
     if query~="" then add({label="Filter  "..s.query},0) end
     if not s.view.record then add({label="F4  Configure targets"},0) end
-    rows[#rows+1]={}
-    rows[#rows+1]={{w<34 and " / Filter  r Refresh  q" or "  / Filter   r Refresh   q Back","IdeMuted"}}
+    local footer=context.footer(s.buf)
+    if #rows+3<api.nvim_win_get_height(s.win)-1 then
+        while #rows<api.nvim_win_get_height(s.win)-4 do rows[#rows+1]={} end
+    end
+    rows[#rows+1]=S.rule(w)
+    for _,line in ipairs(footer) do rows[#rows+1]={{" "..line,"IdeLabel"}} end
     s.actions,s.keys=actions,keys
     S.paint(s.buf,rows)
     api.nvim_win_set_cursor(s.win,{positions[wanted] or selected or 1,0})
+    mark(s)
 end
 
 local function follow(s,key)
@@ -248,7 +273,7 @@ local function close(s)
     if api.nvim_win_is_valid(s.editor) then api.nvim_set_current_win(s.editor) end
 end
 
-function M.present(v)
+function M.present(v,wanted)
     local tab=api.nvim_get_current_tabpage()
     local s=drawers[tab]
     if valid(s) and s.view.root~=v.root then close(s) s=nil end
@@ -268,6 +293,11 @@ function M.present(v)
         vim.w[s.win].cpp_aux=s.buf
         drawers[tab]=s
     end
+    if not s.marker then
+        s.marker=api.nvim_create_autocmd("CursorMoved",{buffer=s.buf,group=group,callback=function()
+            if valid(s) and s.actions then mark(s) end
+        end})
+    end
     s.view,s.sections=v,nodes(v)
     local function reveal(node)
         if node.file then return node.file.path==s.path end
@@ -279,7 +309,15 @@ function M.present(v)
         end
     end
     for _,section in ipairs(s.sections) do if reveal(section) then break end end
-    draw(s)
+    if wanted then
+        s.query,s.wanted="",wanted
+        s.memory.open.root=true
+        s.memory.open["Project files"]=true
+        for parent in vim.fs.parents(wanted) do
+            if parent==v.root then break end
+            s.memory.open[parent]=true
+        end
+    end
     local function bind(key,fn)
         vim.keymap.set("n",key,function()
             if not valid(s) or s.view~=v then return end
@@ -287,7 +325,48 @@ function M.present(v)
             if not ok then nav.warn(err) end
         end,{buffer=s.buf,nowait=true,silent=true})
     end
-    for _,key in ipairs({"<CR>","l","h"}) do bind(key,function() follow(s,key) end) end
+    local function act(which)
+        assert(origin(s),"Project changed. Refresh with r.")
+        local row=s.actions[api.nvim_win_get_cursor(s.win)[1]]
+        assert(row and row.node.id,"Select a project file, folder or target.")
+        local parent=row
+        while parent and not parent.node.target do parent=s.actions[parent.parent] end
+        local function refresh(path)
+            assert(valid(s) and s.tab==api.nvim_get_current_tabpage() and V.root()==v.root,"Workspace changed")
+            local now=V.prepare(true)
+            assert(now.identity==v.identity,"Project replaced")
+            M.present(now,path)
+            if path then
+                assert(s.keys[api.nvim_win_get_cursor(s.win)[1]]==path,"Directory outside the tree listing limit")
+                api.nvim_set_current_win(s.win)
+            end
+        end
+        local id=row.node.id
+        local editor=s.editor
+        local source=api.nvim_win_is_valid(editor) and api.nvim_win_get_buf(editor)
+        local function same_row()
+            return valid(s) and s.view.root==v.root and s.keys[api.nvim_win_get_cursor(s.win)[1]]==id
+                and (not source or api.nvim_win_is_valid(editor) and api.nvim_win_get_buf(editor)==source)
+        end
+        require("core.project.tree_actions").open(which,v,row.node,parent and parent.node.target,refresh,same_row)
+    end
+    s.add=function() act("add") end
+    local entries={}
+    local function action(id,keys,title,fn,footer)
+        entries[#entries+1]={id=id,keys=keys,title=title,footer=footer,category="Project management",run=function()
+            if not valid(s) or s.view~=v then return end
+            local ok,e=pcall(fn)
+            if not ok then nav.warn(e) end
+        end}
+    end
+    action("add",{"a","+"},"Add project item",function() act("add") end,"Add")
+    action("directory",{"d"},"Create directory",function() act("directory") end,"New dir")
+    action("remove",{"<Del>"},"Remove or delete project item",function() act("remove") end,"Remove")
+    action("open",{"<CR>"},"Open file or expand/collapse folder",function() follow(s,"<CR>") end)
+    action("refresh",{"r"},"Refresh project structure",function() if origin(s) then M.present(V.prepare(true)) end end)
+    action("edges",{"D"},"Toggle dependency edges",function() s.edges=not s.edges draw(s) end)
+    action("expand",{"l"},"Expand or open",function() follow(s,"l") end)
+    action("collapse",{"h"},"Collapse or go to parent",function() follow(s,"h") end)
     bind("<2-LeftMouse>",function()
         local click=vim.fn.getmousepos()
         if click.winid~=s.win or not s.actions[click.line] then return end
@@ -295,15 +374,51 @@ function M.present(v)
         api.nvim_win_set_cursor(s.win,{click.line,0})
         follow(s,"<CR>")
     end)
-    for _,key in ipairs({"q","<Esc>"}) do bind(key,function() if vim.t.cpp_dock==s.win then require("core.workspace").focus() else close(s) end end) end
-    bind("r",function() if origin(s) then M.present(V.prepare(true)) end end)
-    bind("d",function() s.edges=not s.edges draw(s) end)
-    bind("x",function() s.query="" draw(s) end)
-    bind("/",function()
+    action("back",{"q","<Esc>"},"Return to editor",function()
+        if vim.t.cpp_dock==s.win then require("core.workspace").focus() else close(s) end
+    end)
+    action("clear",{"x"},"Clear filter",function() s.query="" draw(s) end)
+    action("filter",{"/"},"Filter targets or paths",function()
         vim.ui.input({prompt="Filter targets or paths",default=s.query},function(q)
             if q and origin(s) and s.view==v then s.query=q draw(s) end
         end)
     end)
+    action("help",{"?"},"Context help",context.show,"Help")
+    for _,entry in ipairs(entries) do
+        local removing=entry.id=="remove"
+        if removing or entry.id=="add" or entry.id=="directory" then
+            entry.reason=removing and "Remove unavailable. Select a local file, folder or managed target."
+                or entry.title.." unavailable. Select a local destination."
+            entry.available=function()
+                if not valid(s) then return false end
+                local row=s.actions[api.nvim_win_get_cursor(s.win)[1]]
+                local node=row and row.node
+                return node and (not removing and node.id=="root" or node.directory or node.target
+                    or node.file and not (node.generated or node.file.generated or node.file.external))
+            end
+        end
+    end
+    context.bind(s.buf,"Project Structure",entries)
+    draw(s)
+end
+
+function M.add()
+    local s=drawers[api.nvim_get_current_tabpage()]
+    if origin(s) then return s.add() end
+    nav.code_window()
+    local v=V.prepare(true)
+    local b,w=api.nvim_get_current_buf(),api.nvim_get_current_win()
+    local path=api.nvim_buf_get_name(b)
+    local node={id="root"}
+    if path~="" then
+        assert(vim.startswith(path,v.root.."/") and V.regular(path),"Select a local file or folder in Project Structure.")
+        node={id=path,identity=V.regular(path),file=v.files[path] or {path=path}}
+    end
+    local function same() return api.nvim_win_is_valid(w) and api.nvim_win_get_buf(w)==b end
+    require("core.project.tree_actions").open("add",v,node,nil,function(wanted)
+        assert(same() and V.root()==v.root and E.identity(v.root)==v.identity,"Workspace changed")
+        M.present(V.prepare(true),wanted)
+    end,same)
 end
 
 function M.open()

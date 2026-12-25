@@ -247,7 +247,7 @@ end
 -- Project creation transaction
 -- ==========================================
 
-function M.create(path, files, directories)
+function M.create(path, files, directories, exclusive)
     local tx = {
         files = {},
         directories = {},
@@ -280,7 +280,7 @@ function M.create(path, files, directories)
         check_root(root)
         tx.journal=J.start(root,"new",files)
         tx.created={}
-        make_directory(root, tx)
+        make_directory(root, tx, exclusive)
 
         -- Create requested empty directories.
         for _, relative in ipairs(
@@ -645,7 +645,8 @@ function M.update(
     new_model,
     files,
     validate,
-    permit
+    permit,
+    transfer
 )
     local tx = {
         files = {},
@@ -735,6 +736,10 @@ function M.update(
             require("core.project.ownership").validated(permit,info.root)
         end
 
+        if transfer then
+            assert(permit,"Reviewed managed removal requires a permit")
+            transfer.apply(tx.journal)
+        end
         J.commit(tx.journal,permit)
         return {
             root = info.root,
@@ -749,6 +754,12 @@ function M.update(
     if tx.journal and tx.journal.committed then return nil,tostring(result) end
     -- Restore managed configuration in reverse order.
     local errors = {}
+    if transfer and transfer.restore then
+        local restored,why=pcall(transfer.restore)
+        if not restored then
+            errors[#errors+1]="Check recovery at "..transfer.path..". "..tostring(why)
+        end
+    end
 
     for i = #replacements, 1, -1 do
         local item = replacements[i]

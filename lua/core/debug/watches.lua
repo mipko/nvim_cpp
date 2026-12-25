@@ -449,7 +449,7 @@ function M.setup(ui,inspect)
         bind({"i","m"},function() inspect() end,"Inspect memory")
         bind({"o","za"},function() expand(panel,selected()) end,"Expand or collapse")
         bind({"r"},function() local c=C.get() if c then c.session:_request_scopes(c.frame) end end,"Refresh values")
-        bind({"?"},function()
+        bind({"K"},function()
             local n=selected()
             local lines={n and n.expression or name,n and (n.details or n.value) or "",n and n.type or "",
                 "+ / a / Insert  Add Watch   Del / d  Remove root","Enter  Edit Value   e  Edit expression","o / za  Expand   i / m  Memory   r  Refresh   Ctrl+Q Hide"}

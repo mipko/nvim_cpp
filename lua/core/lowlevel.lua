@@ -41,6 +41,7 @@ local function buffer(name, ft)
             else require("core.project.dialog").notify("Select a paused register with an exact address") end
         end,{buffer=buf,desc="Inspect register address"})
     end
+    require("core.context").attach(buf,name)
     state.buffers[name] = buf
 
     return buf

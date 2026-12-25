@@ -43,7 +43,7 @@ local function paint()
     local active=api.nvim_get_current_win()
     active=vim.w[active].cpp_editor_parent or active
     for _,w in ipairs(api.nvim_tabpage_list_wins(0)) do
-        if vim.w[w].cpp_dialog then
+        if vim.w[w].cpp_dialog or vim.w[w].project_review then
             local o=vim.wo[w]
             local group=w==active and "IdeTitle" or "IdeQuiet"
             local hi=o.winhighlight:gsub("FloatBorder:[^,]+","FloatBorder:"..group):gsub("FloatTitle:[^,]+","FloatTitle:"..group)
@@ -51,6 +51,7 @@ local function paint()
         elseif valid(w) and valid(dock()) then
             local o=vim.wo[w]
             local r=role(w)
+            if w==dock() then o.cursorline=w==active end
             if o.winbar=="" then
                 if r=="source" then o.winbar="%#IdeTitle#  %t %m%= %Y  "
                 elseif r=="console" then o.winbar="%#IdeTitle#  REPL"
@@ -139,6 +140,7 @@ function M.close()
 end
 
 function M.setup()
+    require("core.context").setup()
     local group=api.nvim_create_augroup("CppWorkspace",{clear=true})
     local function on(events,cb) api.nvim_create_autocmd(events,{group=group,callback=cb}) end
     on("ColorScheme",function() vim.schedule(paint) end)

@@ -21,6 +21,7 @@ Normal mode unless stated. **Space** is the leader. Each sequence in the second 
 
 | Direct keys | Action |
 |---|---|
+| F1 | Context help. In Source Code, F1 and F4–F12 also work in Insert mode and return to Normal mode |
 | F4, F5, F6, F7, F8 | Build Configuration, debug or continue, build and run, build, tests |
 | F9, F10, F11, F12 | Toggle breakpoint, step over, step into, step out |
 | K, gd, gD, gi, gr, gy | Hover, definition, declaration, implementation, references, type definition on attached buffers |
@@ -29,6 +30,8 @@ Normal mode unless stated. **Space** is the leader. Each sequence in the second 
 | H, L, Ctrl+h/j/k/l | Previous buffer, next buffer, move to adjacent window |
 | Ctrl+arrows, Ctrl+Q | Move between panes, hide focused panel or leave current source view |
 | -, q | Browse parent with Oil. In a runtime or performance panel q hides the panel |
+
+In Project Structure use **a** or **+** to add an item, **d** to create a directory, **D** to toggle dependency edges, **Delete** to review removal and **r** to refresh. **?** opens panel help. In source it starts backward search. Leave terminal job input with **Ctrl-\ Ctrl-N** before using panel help.
 
 Use **Ctrl+W** then **h**, **j**, **k** or **l** for directional navigation on consoles that intercept Ctrl+arrows. In the project tree **Enter** opens the selected file or toggles a directory. In Watches **Enter** edits a paused value, **o** expands and **i** opens the Memory Inspector.
 

@@ -16,6 +16,7 @@ local kinds = {
     shared = true,
     executable = true,
     pair = true,
+    existing = true,
     source = true,
     header = true,
 }
@@ -101,6 +102,12 @@ function M.plan(old_model, values)
     local project = vim.deepcopy(old_model)
 
     local kind = values.kind
+    if kind=="existing" then
+        local record=assert(values.record,"Choose a file")
+        local plan=require("core.project.import").plan(old_model,
+            {mode="single",destination="existing",target=values.target},{record})
+        return plan.project,plan.copies,plan.added[1]
+    end
     local name = item_name(values)
 
     local directory =
@@ -326,7 +333,7 @@ end
 -- Execute Add Item transaction
 -- ==========================================
 
-local function apply(root, old_model, values, guard, resumed)
+local function apply(root, old_model, values, guard, resumed, opened, issue)
     if busy then
         return notify("Project update is in progress.")
     end
@@ -358,7 +365,7 @@ local function apply(root, old_model, values, guard, resumed)
 
     if not resumed then
         local verification=require("core.project.verification")
-        local problem=verification.problem(context,preset)
+        local problem=issue or verification.problem(context,preset)
         if problem then
             local saved=vim.deepcopy(values)
             local _,files=M.plan(old_model,saved)
@@ -366,8 +373,8 @@ local function apply(root, old_model, values, guard, resumed)
                 if guard then assert(guard(files)) end
                 assert(tx.check_update(root,old_model,files))
             end
-            return verification.open(context,preset,problem,{files=files,check=check,
-                resume=function() apply(root,old_model,saved,guard,true) end})
+            return verification.open(context,preset,problem,{files=saved.record and {[saved.record.destination]=true} or files,check=check,
+                resume=function() apply(root,old_model,saved,guard,true,opened) end})
         end
     end
 
@@ -429,6 +436,9 @@ local function apply(root, old_model, values, guard, resumed)
         )
     )
 
+    if opened then
+        return cmake.refresh_mutation(root,permit,nil,function() opened(open_file) end)
+    end
     cmake.refresh_mutation(root, permit)
     if require("core.execution").root() ~= root then return end
 
@@ -640,6 +650,7 @@ end
 
 -- Share the existing configure validator
 -- with the removal engine.
+M.apply=apply
 M.probe_configure = probe_configure
 
 return M

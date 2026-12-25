@@ -158,6 +158,7 @@ local function show_result(
     )
 
     vim.bo[state.buf].filetype = filetype
+    require("core.context").attach(state.buf,"Performance")
     vim.bo[state.buf].modified = false
     vim.bo[state.buf].modifiable = false
 

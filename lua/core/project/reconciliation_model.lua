@@ -182,6 +182,8 @@ local function declaration(t,index)
         line=n.line or false}
 end
 
+M.declaration=declaration
+
 local function descriptor(t,g)
     local d=g.directories[t.directoryIndex+1]
     local project=g.projects[t.projectIndex+1].name

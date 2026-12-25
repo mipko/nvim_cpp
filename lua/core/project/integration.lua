@@ -46,7 +46,7 @@ local function details(v,back,restore)
 end
 
 local choices,preview
-local function run(v,s,mode)
+local function run(v,s,mode,flow)
     local close
     v.initial=#v.changes
     local function after(status,reason)
@@ -57,6 +57,7 @@ local function run(v,s,mode)
             rollback=ok and "Rolled back the planned writes" or "Recovery required. Inspect :ProjectRecover"
         elseif J.pending(v.root) then rollback="Recovery required. Inspect :ProjectRecover" end
         if not current(v) then return end
+        if flow then return flow.finish(status,reason) end
         if status=="cancelled" then return warn(reason) end
         if status~="completed" then
             return show(v,{title=mode=="convert" and "CMake Conversion Failed" or "Project Update Failed",
@@ -75,7 +76,14 @@ local function run(v,s,mode)
         B.recheck(v)
         if mode=="restore" then B.restore(v,s) end
     end
-    local started=engine.integration(v.root,s,function(p) B.publish(v,p,mode) end,after,before)
+    local started=engine.integration(v.root,s,function(p)
+        if flow then
+            flow.guard()
+            assert(p.ready and p.persistence=="recorded" and not p.invalid,
+                "Could not verify configuration storage. Check private project state.")
+        end
+        B.publish(v,p,mode)
+    end,after,before,flow~=nil)
     if started and engine.project_context().busy then
         close=show(v,{title=mode=="convert" and "Converting CMake Project" or "Updating IDE Project",
             lines={{"✓  Checked project files","IdeOk"},{"…  Configuring "..s.name,"IdeAccent"},
@@ -191,6 +199,19 @@ choices=function(v)
         if not a or i==3 then return end
         if i==1 then return preview(v,selected(v),"update") end
         if not v.unavailable then restore(v) else choices(v) end
+    end)
+end
+
+-- Add Item retains its destination through the same assessment, configure,
+-- publication and recovery path used by ProjectAdopt.
+function M.from_add(c,choose)
+    c.check()
+    local v=B.inspect(c.root)
+    assert(v.state=="external","Project metadata changed. Reopen Add Project Item.")
+    local s=selected(v)
+    if v.ctx.variant then s=engine.integration_variant(c.root) end
+    require("core.project.conversion").open(c,v,s,choose,function(spec,flow)
+        run(v,spec,"convert",flow)
     end)
 end
 

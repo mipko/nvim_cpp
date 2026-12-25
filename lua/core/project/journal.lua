@@ -241,6 +241,17 @@ local function inspect(root)
     pathcheck(j)
     local v={root=root,revision=IO.stamp(st)..":"..sha(raw),stage=j.stage,id=j.id,kind=j.kind,
         committed=j.committed,files={},safe=true,dirs=j.created}
+    if j.displaced then
+        local item=j.displaced
+        assert(valid(item.source) and type(item.destination)=="string"
+            and vim.startswith(item.destination,dir..".recovery-") and IO.valid_identity(item.identity),
+            "Invalid recovery location")
+        v.displaced=item
+        local st=stat(root.."/"..item.source)
+        -- Never replay a move from private data. A precommit interruption
+        -- requires the original object back in place before restoring metadata.
+        if not j.committed and (not st or IO.identity(st)~=item.identity) then v.safe=false end
+    end
     local live,_,code=uv.kill(j.pid,0)
     if j.kind=="composition_hold" then
         assert(not j.members and not next(j.files) and #j.created==0 and j.coordinator~=root,
@@ -425,6 +436,11 @@ function M.setup()
             not v.safe and (v.live and "Active or uncertain owner" or "Conflict. Preserve for manual recovery")
             or v.committed and "a  acknowledge only, retain committed source" or "a  restore verified originals",
             "q  cancel"}
+        if v.displaced then
+            table.insert(lines,"Original  "..v.displaced.source)
+            table.insert(lines,"Recovery  "..v.displaced.destination)
+            if not v.committed then table.insert(lines,"Restore the original item before recovering declarations.") end
+        end
         for _,rel in ipairs(vim.fn.sort(vim.tbl_keys(v.files))) do
             local e=v.files[rel]
             vim.list_extend(lines,{rel.."  "..e.status,"original "..tostring(e.before),
@@ -438,8 +454,10 @@ function M.setup()
         local w=vim.api.nvim_open_win(b,true,{relative="editor",style="minimal",border="rounded",
             row=2,col=2,title_pos="center",width=math.max(1,vim.o.columns-6),height=math.max(1,vim.o.lines-6),title=" Project recovery "})
         vim.w[w].project_review=true
+        require("core.project.surface").style(w)
+        vim.wo[w].wrap=true
         local function close() if vim.api.nvim_win_is_valid(w) then vim.api.nvim_win_close(w,true) end end
-        for _,key in ipairs({"q","<Esc>"}) do vim.keymap.set("n",key,close,{buffer=b}) end
+        for _,key in ipairs({"q","<Esc>","<C-q>"}) do vim.keymap.set("n",key,close,{buffer=b}) end
         if v.safe then vim.keymap.set("n","a",function()
             if origin~=uv.cwd() or not vim.api.nvim_win_is_valid(w) then return end
             close()

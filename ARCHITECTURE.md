@@ -12,6 +12,16 @@ Ordinary projects can build without `.project.json`. The project model and metad
 
 Managed edits use bounded, representable declarations. Transactions check input bytes, conflicting buffers and filesystem identity before writing. The journal supports explicit recovery after interruptions. A committed edit can be followed by an unsuccessful configure. Logical removal keeps source files. Parent and child project identities remain distinct during composition.
 
+## Project Structure and context help
+
+The tree binds buffer-local actions through core.context. Help inspects these entries and existing mappings without running discovery. The shared sheet uses project.dialog and surface for inline editing, scrolling and focus restoration. The tree captures an exact row and workspace before invoking project.items, import, remove or the nested creation transaction. The same contextual picker serves ProjectAdd and Space j a. The advanced managed form remains available through More managed options.
+
+Physical creation and registration are independent. tree_files shares the source templates, reserves the project journal, and exclusively creates names through the pinned Linux parent. A pair becomes visible one file at a time. On failure only a matching receipt and original bytes allow rollback. A concurrent edit or uncertain commit requires inspection. No configure follows a files-only operation. An external glob may observe new paths later.
+
+tree_targets checks the current selection, observation and whole managed fragment before offering registration. The managed transaction remains the authority at apply time. File API backtraces support navigation to verified local declarations. The Add conversion screens use the ProjectAdopt engine and baseline journal. Schema 2 does not grant mutation rights. A compatible extension requires its own ProjectExtend preview and a separate declaration review.
+
+Disk removal has a separate review and confirmation. tree_impact verifies bounded inventory, buffers, Git tracking and recovery before moving one reviewed object. tree_files pins the parents for Linux no-replace operations. A managed transfer runs after the normal probe and before journal commitment. The journal records displacement before the move. Recovery never replays a move from saved paths. Preserve unresolved evidence and distinguish commitment from refresh. The older removal API continues to prohibit physical deletion.
+
 ## Execution and inspection
 
 `core.save` collects relevant changes before building. A successful save can persist a user preference in the state directory. Build, run, new debug and test requests share this gate. A failed operation ends its continuation. An existing paused debug session continues directly. Build output, quickfix diagnostics and runtime output are separate surfaces.

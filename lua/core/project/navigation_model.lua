@@ -51,7 +51,9 @@ function M.describe(root)
     local v={root=root,identity=id,entry=stamp,kind="Standard",name=vim.fs.basename(root)}
     v.parent,v.nested=registration(root)
     local manifest=root.."/.project.json"
-    if exists(manifest) and not require("core.project.metadata").external(IO.read(root,manifest,2097152)) then
+    local present=exists(manifest)
+    if present then v.external=require("core.project.metadata").external(IO.read(root,manifest,2097152)) end
+    if present and not v.external then
         local ok,m=pcall(require("core.project.model").load,root)
         assert(ok,"Invalid or unsafe managed metadata. Preserve .project.json and review manually.")
         v.manifest=m

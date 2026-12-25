@@ -8,6 +8,7 @@ if not require("core.terminal").cap then require("core.terminal").apply() end
 
 function M.style(win)
     vim.w[win].cpp_dialog=api.nvim_win_get_config(win).relative~=""
+    if vim.w[win].cpp_dialog then require("core.context").attach(api.nvim_win_get_buf(win)) end
     vim.wo[win].winhighlight="Normal:IdePanel,NormalNC:IdePanel,FloatBorder:IdeTitle,FloatTitle:IdeTitle,CursorLine:IdeFocus"
     vim.wo[win].winbar=""
     vim.wo[win].wrap=false

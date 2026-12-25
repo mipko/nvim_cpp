@@ -84,6 +84,7 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
     S.style(win)
     vim.wo[win].winhighlight="Normal:IdeFocus,NormalNC:IdeFocus"
     api.nvim_win_set_cursor(win,{1,#initial})
+    vim.b[b].cpp_help_title="Edit field"
     local function finish(ok,delta)
         if d.editor~=win then return end
         d.editor,d.field=nil,nil
@@ -99,6 +100,8 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
     for _,key in ipairs({"<Esc>","<C-c>"}) do map(b,{"n","i"},key,function() finish(false) end) end
     if options then
         modal(b,{"n","i"})
+        if options.help then map(b,{"n","i"},"<F1>",function() finish(true,"help") end) end
+        map(b,{"n","i"},"<C-q>",function() finish(false) end)
         for key,delta in pairs({["<Tab>"]=1,["<S-Tab>"]=-1,["<C-s>"]=0}) do
             map(b,{"i","n"},key,function() finish(true,delta) end)
         end
@@ -117,7 +120,7 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
             if d.editor==win then live(api.nvim_buf_get_lines(b,0,1,false)[1]) end
         end})
         for key,delta in pairs({["<Down>"]=1,["<Up>"]=-1,["<Tab>"]=1,["<S-Tab>"]=-1}) do
-            map(b,{"i","n"},key,function() step(delta) end)
+            if step then map(b,{"i","n"},key,function() step(delta) end) end
         end
     end
     api.nvim_create_autocmd("VimResized",{buffer=b,callback=function()
@@ -129,10 +132,11 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
     vim.cmd("startinsert!")
 end
 
-local function popup(title,w,h,done)
+local function popup(title,w,h,done,z)
     local origin=api.nvim_get_current_win()
     local d={buf=new_buffer()}
-    d.win=api.nvim_open_win(d.buf,true,S.geometry(title,w,h,90))
+    vim.b[d.buf].cpp_help_title=title
+    d.win=api.nvim_open_win(d.buf,true,S.geometry(title,w,h,z or 90))
     S.style(d.win)
     local finished=false
     local function finish(value,index)
@@ -149,10 +153,12 @@ local function popup(title,w,h,done)
     api.nvim_create_autocmd("WinClosed",{pattern=tostring(d.win),once=true,callback=function()
         if not finished then vim.schedule(function() finish() end) end
     end})
+    map(d.buf,"n","<C-q>",function() finish() end)
     return d,finish
 end
 
 M.popup=popup
+M.edit=edit
 
 -- A single-field form with optional inline choices. Submission can complete
 -- asynchronously. Only the originating form can accept its result.
@@ -380,9 +386,10 @@ function M.select(items,opts,done)
     end
     local title=(opts.prompt or "Select"):gsub(":%s*$","")
     local draft=opts.draft
-    local height=draft and math.min(18,math.max(10,2*#items))+10 or math.min(16,#items)+8+(opts.preview and 2 or 0)
+    local height=opts.registration and math.max(17,math.min(26,#items+12)) or draft and math.min(18,math.max(10,2*#items))+10 or math.min(16,#items)+8+(opts.preview and 2 or 0)
     local d,finish=popup(title,72,height,done)
-    if draft then modal(d.buf,"n") end
+    vim.b[d.buf].cpp_picker=true
+    if draft or opts.tree then modal(d.buf,"n") end
     local matches,query,offset,count,stride={},"",0,0,1
     local function filter(text)
         matches={}
@@ -393,19 +400,22 @@ function M.select(items,opts,done)
     end
     local function render(delta)
         if not valid_win(d.win) then return end
-        local cfg=S.geometry(title,draft and 88 or opts.preview and 82 or 72,height,90)
+        local cfg=S.geometry(title,opts.tree and require("core.project.sheet").width(opts.registration and 82 or 76) or draft and 88 or opts.preview and 82 or 72,height,90)
         local w=cfg.width
         stride=draft and cfg.height>=20 and #items<=9 and 2 or 1
-        count=math.floor((cfg.height-8-((draft or opts.preview) and 2 or 0))/stride)
+        count=math.max(1,math.floor((cfg.height-8-((draft or opts.preview) and 2 or 0))/stride))
         api.nvim_win_set_config(d.win,cfg)
         index=math.max(1,math.min(#matches,index+(delta or 0)))
         offset=math.max(0,math.min(index-1,math.max(offset,index-count),#matches-count))
         local rows={{{"   "..S.fit(opts.subtitle,w-6),"IdeLabel"}},{},
-            {{"  "},{" / "..S.fit(query~="" and query or "Filter options",w-7,true),"IdeField"}},{}}
+            {{"  "},{" / "..S.fit(query~="" and query or (opts.tree and "Search targets" or "Filter options"),w-7,true),"IdeField"}},{}}
         if draft then
             rows[1]={{"   "..(w>=75 and "Select a preset, then press Enter to return to Build Configuration."
                 or "Select a preset to return to the form."),"IdeLabel"}}
             rows[3]={{"  "},{" / "..S.fit(query~="" and query or "Search presets",w-7,true),"IdeField"}}
+        end
+        if opts.registration then
+            rows[4]={{"    "..S.fit("Name",w-42,true).."  Type            Registration control","IdeLabel"}}
         end
         for j=offset+1,offset+count do
             local i=matches[j]
@@ -413,7 +423,19 @@ function M.select(items,opts,done)
             if i then
                 local current=items[i]==opts.active
                 local detail=opts.detail and opts.detail(items[i]) or ""
-                if draft then
+                if opts.registration then
+                    local t=items[i]
+                    local tone=t.enabled and "IdeStrong" or "IdeMuted"
+                    row={{"  "..(j==index and "> " or "  "),"IdeAccent"},
+                        {S.fit(t.name,w-42,true),tone},{"  "..S.fit(t.kind,14,true),tone},
+                        {"  "..S.fit(t.status..(current and " *" or ""),20),tone},focus=j==index}
+                elseif opts.tree then
+                    local t=items[i]
+                    local size=math.floor((w-23)/2)
+                    row={{"  "..(j==index and "> " or "  "),"IdeAccent"},
+                        {S.fit(t.name,size,true),j==index and "IdeStrong" or "IdeLabel"},
+                        {"  "..S.fit(t.type,13,true),"IdeLabel"},{"  "..S.fit(t.path,size),"IdeLabel"},focus=j==index}
+                elseif draft then
                     local n=math.floor((w-19)/2)
                     row={{"  "..(j==index and "> " or "  "),"IdeAccent"},
                         {S.fit(labels[i],n,true),j==index and "IdeStrong" or nil},
@@ -450,7 +472,7 @@ function M.select(items,opts,done)
             end
             rows[#rows+1]={{#matches>count and ("   %d / %d"):format(index,#matches) or "","IdeMuted"}}
             rows[#rows+1]=S.rule(w)
-            rows[#rows+1]={{"   ↑↓ or j/k  Move      Enter  "..(opts.action or "Select").."      Esc  Cancel","IdeLabel"}}
+            rows[#rows+1]={{opts.tree and "  j/k Move  / Search  K Info  Enter Select  Esc Back" or "   ↑↓ or j/k  Move      Enter  "..(opts.action or "Select").."      Esc  Cancel","IdeLabel"}}
             rows[#rows+1]={}
         end
         S.paint(d.buf,rows)
@@ -459,6 +481,9 @@ function M.select(items,opts,done)
     end
     local function choose()
         local i=matches[index]
+        if i and opts.registration and not items[i].enabled then
+            return M.notify(items[i].reason,vim.log.levels.WARN)
+        end
         if i then finish(items[i],i) end
     end
     local function click(m)
@@ -477,6 +502,13 @@ function M.select(items,opts,done)
             if delta==nil then choose() end
         end,function(text) filter(text) render() end,render,draft and {click=click})
     end
+    if opts.tree then
+        vim.keymap.set("n","K",function()
+            local t=items[matches[index]]
+            if t then require("core.project.sheet").message("Target details",
+                {t.name,t.kind or t.type,t.path,t.status,not t.enabled and t.reason or nil}) end
+        end,{buffer=d.buf,desc="Show full target and location"})
+    end
     map(d.buf,"n","/",search)
     for key,delta in pairs({j=1,k=-1,["<Up>"]=-1,["<Down>"]=1,["<ScrollWheelUp>"]=-1,
         ["<ScrollWheelDown>"]=1,["<Tab>"]=1,["<S-Tab>"]=-1,gg=-#items,G=#items,["<Home>"]=-#items,["<End>"]=#items}) do
@@ -484,7 +516,7 @@ function M.select(items,opts,done)
     end
     map(d.buf,"n","<C-u>",function() filter("") render() end)
     map(d.buf,"n","<CR>",choose)
-    for _,key in ipairs({"<Esc>","<C-c>","q"}) do map(d.buf,"n",key,function() finish() end) end
+    for _,key in ipairs({"<Esc>","<C-c>","q","<C-q>"}) do map(d.buf,"n",key,function() finish() end) end
     for _,key in ipairs({"<LeftMouse>","<2-LeftMouse>"}) do
         map(d.buf,"n",key,function()
             local m=vim.fn.getmousepos()
@@ -592,6 +624,7 @@ function M.open(spec)
         end
         v[f.name]=value
     end
+    vim.b[d.buf].cpp_help_title=get(spec.title,v)
     local z=spec.nested and 80 or 60
     d.win=api.nvim_open_win(d.buf,true,S.geometry(get(spec.title,v),80,10,z))
     if d.parent then api.nvim_win_set_config(d.parent.win,{hide=true}) end
@@ -842,7 +875,7 @@ function M.open(spec)
     bind("<C-s>",submit)
     bind("<PageDown>",function() d.focus="@submit" render() end)
     bind("<PageUp>",function() d.focus=d.controls[1].name render() end)
-    for _,key in ipairs({"<Esc>","q","<C-c>"}) do bind(key,function() close(d) end) end
+    for _,key in ipairs({"<Esc>","q","<C-c>","<C-q>"}) do bind(key,function() close(d) end) end
     bind("<LeftMouse>",function()
         local m=vim.fn.getmousepos()
         if m.winid~=d.win then return end

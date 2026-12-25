@@ -152,17 +152,22 @@ local function display(v,err)
         row=math.floor((vim.o.lines-height)/2)-1,col=math.floor((vim.o.columns-width)/2),
         border="rounded",title=" Project Synchronization ",title_pos="center",style="minimal"})
     vim.w[s.win].project_review=true
+    require("core.project.surface").style(s.win)
     vim.wo[s.win].cursorline=true
     vim.wo[s.win].wrap=true
     current=s
     api.nvim_create_autocmd("WinClosed",{pattern=tostring(s.win),once=true,callback=function()
         if current==s then current=nil ownership.decide(v,"cancel") end
     end})
+    local labels={h="Overview",t="Targets",c="Changes",g="Coverage gaps",a="Approve reviewed scope",
+        u=v.unmanaged and "Leave unmanaged mode" or "Use unmanaged mode",r="Request refresh",
+        ["<CR>"]="Inspect selected change",q="Cancel review"}
     local function map(key,fn)
-        vim.keymap.set("n",key,function() if current==s then fn() end end,{buffer=s.buf,silent=true})
+        vim.keymap.set("n",key,function() if current==s then fn() end end,{buffer=s.buf,silent=true,desc=labels[key]})
     end
     map("<Esc>",function() act(s,"cancel") end)
     map("q",function() act(s,"cancel") end)
+    map("<C-q>",function() act(s,"cancel") end)
     map("h",function() render(s,contents(v)) end)
     map("[",function() render(s,s.rows,s.page-1) end)
     map("]",function() render(s,s.rows,s.page+1) end)

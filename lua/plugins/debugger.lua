@@ -182,11 +182,12 @@ return {
         _G._dapui.run_last=restart
 
         -- Standard debugger function keys
-        map("<F5>", debug, "Debug / Continue")
-        map("<F9>", dap.toggle_breakpoint, "Breakpoint")
-        map("<F10>", dap.step_over, "Step over")
-        map("<F11>", dap.step_into, "Step into")
-        map("<F12>", dap.step_out, "Step out")
+        local function_key = require("core.context").function_key
+        function_key(5, debug, "Debug / Continue")
+        function_key(9, dap.toggle_breakpoint, "Breakpoint")
+        function_key(10, dap.step_over, "Step over")
+        function_key(11, dap.step_into, "Step into")
+        function_key(12, dap.step_out, "Step out")
 
         -- Debugger commands
         map("<leader>dc", debug, "Debug / Continue")

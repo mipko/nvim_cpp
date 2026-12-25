@@ -2,7 +2,7 @@
 
 A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DAP. Edit a translation unit, follow a diagnostic, step into a call and inspect generated code in the same terminal. The launcher keeps the IDE separate from your regular Neovim setup.
 
-**v1.2.0-rc.3** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
+**v1.2.0-rc.4** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
 
 ![SignalLab in the installed IDE with Project Structure, clangd inlay hints and the active CMake preset](docs/screenshots/development.png)
 
@@ -14,7 +14,7 @@ Place all five [release candidate](https://github.com/mipko/nvim_cpp/releases) a
 
 ```bash
 sha256sum -c SHA256SUMS
-file=nvim-cpp-ide-1.2.0-rc.3-linux-x86_64.run
+file=nvim-cpp-ide-1.2.0-rc.4-linux-x86_64.run
 bash "$file" --check
 bash "$file" --plan
 bash "$file" --no-sudo
@@ -43,7 +43,15 @@ Online bootstrap downloads pinned inputs from GitHub. For an offline installatio
 
 </details>
 
+## Add files to an existing project
+
+Open an ordinary CMake project, focus Project Structure with **Space j v** and select a folder. Press **a** or **+**, choose **Source + Header** and type a base name. Press **Enter** to review both paths, then **Shift+Tab** and **Enter** on **Create Files**. Files-only creation needs no configuration or conversion. Project scripts can discover the new files on a later configure.
+
+Use **Convert Project** in the same menu to review optional IDE integration. **Review CMake Targets** explains which targets can receive registrations. Existing CMake targets remain external unless you separately approve a supported change. See [tree operations](docs/WORKSTATION.md#tree-operations) for managed registration, directory creation and recoverable disk removal.
+
 ## From source to a running program
+
+**F1** opens context help. In Source Code, **F1** and **F4–F12** work in Normal and Insert modes. Insert mode ends before the action runs.
 
 Open a project you are prepared to execute. Choose ordinary CMake mode to leave its source layout alone. Press **F4** for Build Configuration. Choose a preset if available, review the compiler and build directory, then select **Configure**. For debugging, use a configuration with debug information. The IDE uses the CMake File API for configured targets. The preset determines how to compile, the build target determines what F7 builds and the launch selection identifies the executable.
 
@@ -79,7 +87,7 @@ Press **i** in Watches to inspect storage, or **Space d m a** to enter an addres
 ## Project management
 
 - **Space j o** opens a project in a tab. In Project Structure, **Enter** expands folders or opens a file in the central editor. **Space j h** switches between header and source.
-- **Space j n** creates a project with a compiler, language standard and optional GoogleTest, Google Benchmark and Git support. **Space j a** adds managed targets and files. **Space j i** imports files or directories. **Space j r** removes registrations and retains files.
+- **Space j n** creates a project with a compiler, language standard and optional GoogleTest, Google Benchmark and Git support. **Space j a** opens Add Project Item. **Space j i** imports files or directories. **Space j r** removes registrations and retains files.
 - CMake remains authoritative. **Space j A** offers conversion to an IDE-managed view. **Space j s** compares external changes with the recorded baseline. Inspect the proposed action before restoring files. The IDE restricts automated edits to supported declarations. Use **Space j S** for reviewed subproject operations.
 
 ![New Project form with language standard, compiler, testing and Git options](docs/screenshots/project.png)
@@ -100,7 +108,7 @@ Screens are captures of installed candidate builds using disposable projects. Th
 
 ## Tested environments
 
-These are results from the installer validation campaign leading up to this RC. Every row covered user-local installation, upgrade, startup, compiler and CTest smoke tests and LLDB-DAP initialization. The native host used a cold online install. Guest systems started with earlier cold installations and upgraded offline to the validated candidate. System tools were provisioned separately. The table distinguishes live debugging from adapter capability checks.
+The table records an earlier installer validation campaign. It does not establish rc.4 acceptance on every distribution. Every row covered user-local installation, upgrade, startup, compiler and CTest smoke tests and LLDB-DAP initialization. The native host used a cold online install. Guest systems started with earlier cold installations and upgraded offline to the validated candidate. System tools were provisioned separately. The table distinguishes live debugging from adapter capability checks.
 
 | Distribution | Environment | Clang | Live debug | DAP memory reads advertised |
 | --- | --- | --- | --- | --- |
@@ -113,7 +121,7 @@ These are results from the installer validation campaign leading up to this RC. 
 | openSUSE Leap 16.0 | KVM | 21.1.8 | Unverified | Yes |
 | openSUSE Tumbleweed 20261216 | KVM | 23.1.7 | Unverified | Yes |
 
-Two independent regression runs passed **285 groups each with zero failures**. All **32 installer checks** passed within their recorded scope. Privileged package provisioning was tested for planning and refusal only. Chroots do not establish boot or desktop integration. Memory Inspector is unavailable with the tested Debian and Mint adapters. LLDB Python support was incomplete on Leap. Host policy may restrict debugging or profiling. Other distributions, architectures and musl are outside this matrix.
+The earlier campaign covered 285 regression groups and 32 installer checks. The rc.4 terminal checks use pseudoterminals, with no physical VT test. Privileged package provisioning was tested for planning and refusal only. Chroots do not establish boot or desktop integration. Memory Inspector is unavailable with the tested Debian and Mint adapters. LLDB Python support was incomplete on Leap. Host policy may restrict debugging or profiling. Other distributions, architectures and musl are outside this matrix.
 
 ## Maintenance
 
