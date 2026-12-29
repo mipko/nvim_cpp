@@ -73,6 +73,7 @@ local function run(v,s,mode,flow)
             "Project synchronized").." • "..s.name..(v.backup and " • Backup "..v.backup or ""))
     end
     local function before()
+        v.operation=engine.project_context().epoch
         B.recheck(v)
         if mode=="restore" then B.restore(v,s) end
     end

@@ -56,4 +56,5 @@ run tools/test-tree.lua || status=1
 run tools/test-external-add.lua || status=1
 run tools/test-integration.lua || status=1
 run tools/test-release.lua || status=1
+run tools/test-status.lua || status=1
 exit "$status"

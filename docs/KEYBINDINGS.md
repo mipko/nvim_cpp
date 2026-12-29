@@ -4,7 +4,7 @@ Normal mode unless stated. **Space** is the leader. Each sequence in the second 
 
 | Task | After Space |
 |---|---|
-| Editor | **w** save, **q** quit, **o** Oil float, **e** diagnostic details |
+| Editor | **w** save, **q** quit, **o** File Explorer float, **e** diagnostic details |
 | Telescope | **ff** files, **fg** grep, **fb** buffers, **fo** recent files, **fs** document symbols, **fw** workspace symbols, **fr** references, **fd** diagnostics, **fh** help, **fk** keymaps, **fc** commits |
 | clangd | **rn** rename, **ca** code action, **cf** asynchronous LSP format, **ih** inlay hints |
 | Build | **bs** save before execution, **bp** preset, **bc** configure, **bt** build target, **bb** build, **br** build and run, **be** CTest, **bk** clean, **bl** forget launch, **bq** diagnostics |
@@ -16,7 +16,7 @@ Normal mode unless stated. **Space** is the leader. Each sequence in the second 
 | Machine code | **dl** disassembly and registers, **dR** refresh, **di** instruction into, **dn** instruction over |
 | Performance | **pa** Intel assembly, **pi** LLVM IR, **pv** vectorization, **po** optimization, **pm** LLVM-MCA on a visual selection, **pb** Google Benchmark, **ps** perf stat, **pr** record and report, **pq** output |
 | Project files | **jn** new, **ja** add, **ji** import files or directory, **jI** copy whole project, **jr** logical removal, **jd** dialog demo |
-| Project review | **jA** convert an existing CMake project, **js** compare or update, **jS** manage subprojects |
+| Project review | **jp** Project Status (when free), **jA** convert an existing CMake project, **js** compare or update, **jS** manage subprojects |
 | Navigation | **jo** open, **jv** structure, **jh** switch header/source |
 
 | Direct keys | Action |

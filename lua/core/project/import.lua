@@ -591,7 +591,7 @@ local function apply(
             guard
         )
 
-        notify("Validating project import...")
+        if #vim.api.nvim_list_uis()==0 then notify("Validating project import...") end
 
         local updated, err = tx.update(
             root,

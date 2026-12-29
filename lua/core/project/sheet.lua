@@ -66,7 +66,7 @@ function M.open(spec)
         if not disabled then self:control(id,fn) end
         local selected=id==self.focus and not disabled
         local str=(selected and "> " or "  ")..label.."  "
-        table.insert(self.buttons,{str,disabled and "IdeMuted" or selected and "IdeFocus" or style or "IdeField"})
+        table.insert(self.buttons,{str,disabled and "IdeMuted" or selected and "IdeFocus" or style or "IdeField",id=id})
     end
     local function draw(scroll)
         if d.closed or not api.nvim_win_is_valid(d.win) then return end
@@ -74,7 +74,11 @@ function M.open(spec)
         d.compact=vim.o.lines<27 or d.w<65
         d.rows,d.buttons,d.order,d.actions,d.at={},{},{},{},nil
         d:gap()
-        spec.draw(d)
+        if spec.minimum and (d.w<spec.minimum or vim.o.lines<14) then
+            d:line("Enlarge the terminal to continue.","IdeWarn")
+            d:button("close","Close",function() d:close() end)
+            d.hint="Esc Close"
+        else spec.draw(d) end
         d:gap()
         local footer=(d.compact and 3 or 5)+(spec.warning and 1 or 0)
         local cfg=S.geometry(spec.title,d.w,#d.rows+footer,z)
@@ -93,7 +97,13 @@ function M.open(spec)
         local used=0
         for _,b in ipairs(d.buttons) do used=used+width(b[1])+1 end
         local bar={{string.rep(" ",math.max(0,d.w-1-used))}}
-        for _,b in ipairs(d.buttons) do bar[#bar+1]=b bar[#bar+1]={" "} end
+        local x=width(bar[1][1])+1
+        d.hits={}
+        for _,b in ipairs(d.buttons) do
+            d.hits[#d.hits+1]={row=#rows+1,start=x,stop=x+width(b[1]),id=b.id}
+            x=x+width(b[1])+1
+            bar[#bar+1]=b bar[#bar+1]={" "}
+        end
         rows[#rows+1]=bar
         if not d.compact then rows[#rows+1]={} end
         rows[#rows+1]={{"  "..S.fit(d.hint or "Tab Move   Enter Activate   Esc Cancel",d.w-3),"IdeLabel"}}
@@ -149,6 +159,31 @@ function M.open(spec)
     for _,k in ipairs({"<C-w>","<C-s>","<C-Down>","<C-Up>","<C-Left>","<C-Right>",
         "i","a","d","x","o","r","g","/","<Del>","<F2>","<F3>","<F4>","<F5>","<F6>","<F7>","<F8>","<F9>","<F10>","<F11>","<F12>"}) do
         vim.keymap.set("n",k,"<Nop>",{buffer=d.buf,nowait=true})
+    end
+    if spec.controls then
+        spec.controls(d,bind)
+        -- A pointer changes focus only.
+        -- Repeated clicks must not start native Visual selection over the
+        -- confirmation. Enter remains the only activation after a click.
+        for count=2,4 do
+            bind("<"..count.."-LeftMouse>","Keep button focus",function() end)
+        end
+        bind("<LeftMouse>","Focus button",function()
+            local m=vim.fn.getmousepos()
+            -- winrow/wincol include the border. Button ranges are measured
+            -- in rendered buffer cells, while column is a 1-based byte offset.
+            if m.winid~=d.win or m.line<1 or m.column<1 then return end
+            local row=api.nvim_buf_get_lines(d.buf,m.line-1,m.line,false)[1]
+            if not row then return end
+            local col=width(row:sub(1,m.column-1))+1
+            for _,h in ipairs(d.hits) do
+                if h.row==m.line and col>=h.start and col<h.stop and d.actions[h.id] then
+                    d.focus=h.id
+                    draw()
+                    return
+                end
+            end
+        end)
     end
     api.nvim_create_autocmd("VimResized",{buffer=d.buf,callback=function() draw() end})
     draw()

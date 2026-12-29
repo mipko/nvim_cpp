@@ -2,7 +2,17 @@ local M = {}
 local uv = vim.uv
 local projects = {}
 local active_job
-local status_project
+-- Index existing project objects by tab. Never resolve paths during redraw.
+local status_tabs={}
+local function remember(p)
+    status_tabs[vim.api.nvim_get_current_tabpage()]=p
+    return p
+end
+local function cached()
+    local p=status_tabs[vim.api.nvim_get_current_tabpage()]
+    if p and projects[p.root]==p and not vim.b.cpp_outside_project
+        and (not vim.b.cpp_source_root or vim.b.cpp_source_root==p.root) then return p end
+end
 local execution = require("core.execution")
 local saves=require("core.save")
 local output_dock=require("core.build_output")
@@ -19,7 +29,7 @@ local function project(silent)
     local root = execution.root()
 
     if not root then
-        status_project=nil
+        remember(nil)
         if not silent then
             notify("No CMake project found",
                 vim.log.levels.WARN)
@@ -29,8 +39,7 @@ local function project(silent)
 
     local identity = execution.identity(root)
     if projects[root] and projects[root].identity == identity then
-        status_project=projects[root]
-        return status_project
+        return remember(projects[root])
     end
 
     local p = {
@@ -50,7 +59,7 @@ local function project(silent)
         p.preference_error=tostring(err)
     end
 
-    status_project=p
+    remember(p)
     projects[root] = p
     local ok,pending=pcall(require("core.project.journal").pending,root)
     if not ok or pending then notify("Check ProjectRecover for "..root,vim.log.levels.WARN) end
@@ -107,11 +116,27 @@ local function current(op)
     return false
 end
 
+-- A job owns only its activity in the bar and its own output surface.
+-- Never post an unpaired progress echo on the shared command line. In
+-- particular, finishing a job must not erase a later editor/LSP message.
+local function result_state(op,status,reason)
+    local p=op.project
+    if p.operation~=op or p.busy then return end
+    p.activity=status=="cancelled" and "Cancelled" or "Failed"
+    if status=="completed" then p.activity=nil end
+    p.last_issue=reason and tostring(reason) or nil
+    redraw()
+end
+
 local revalidate
 local function execute(p, args, callback, diagnostics, done)
     local op = p.operation
+    local function rejected(status,why)
+        if op then result_state(op,status,why) end
+        return outcome(done,status,why)
+    end
     local phase=args[2]=="--build" and "Building" or args[1]=="ctest" and "Testing" or "Configuring"
-    if op and op.inputs and not saves.current(op) then return outcome(done,"cancelled",saves.changed) end
+    if op and op.inputs and not saves.current(op) then return rejected("cancelled",saves.changed) end
     if args[2]=="--build" or args[1]=="ctest" then
         local valid,err=pcall(function()
             if p.variant then
@@ -129,13 +154,13 @@ local function execute(p, args, callback, diagnostics, done)
             if op and op.kind and phase=="Building" and execution.valid(op) then
                 output_dock.failure(op,phase,tostring(err))
             end
-            return outcome(done,"rejected",tostring(err))
+            return rejected("rejected",tostring(err))
         end
     end
     if p.busy or not op or not execution.valid(op) then
-        return outcome(done, "rejected", "CMake busy or project changed")
+        return rejected("rejected", "CMake busy or project changed")
     end
-    if active_job then return outcome(done,"rejected","Another build is active") end
+    if active_job then return rejected("rejected","Another build is active") end
     local job={op=op}
     active_job=job
     p.busy = true
@@ -143,24 +168,32 @@ local function execute(p, args, callback, diagnostics, done)
     local activity=args[2]=="--build" and ("Building "..(target=="all" and p.name or target))
         or args[1]=="cmake" and ("Configuring "..op.requested)
         or args[1]=="ctest" and "Running tests" or "Checking code"
-    p.activity=activity:match("^%S+")
+    p.activity,p.last_issue,p.qf,p.output=phase,nil,nil,nil
+    if args[1]~="cmake" and args[1]~="ctest" then p.activity="Checking" end
+    p.last_action=activity
     redraw()
-    notify(activity.."..."..(op.saved_files and " Using saved files." or ""))
+    if #vim.api.nvim_list_uis()==0 then
+        notify(activity.."..."..(op.saved_files and " Using saved files." or ""))
+    end
     local stream
     local finished = false
     local function finish(status, err)
         if not finished then
             finished = true
-            if active_job==job then active_job=nil end
-            p.busy,p.activity = false,status=="failed" and "Failed" or nil
-            redraw()
+            if active_job~=job then return end
+            active_job=nil
+            p.busy=false
+            result_state(op,status,err)
             if stream then
                 stream.finish(status=="cancelled" and "Cancelled" or "Failed")
                 if phase=="Building" and status~="cancelled" and execution.valid(op) then
                     output_dock.failure(op,phase,err,stream)
                 end
             end
-            return outcome(done, status, err)
+            if done or execution.valid(op) or op.tab==vim.api.nvim_get_current_tabpage()
+                and p.operation==op and execution.root()==op.root then
+                return outcome(done, status, err)
+            end
         end
     end
     if not execution.valid(op) then
@@ -170,7 +203,7 @@ local function execute(p, args, callback, diagnostics, done)
         local ok,result=pcall(output_dock.start,op,phase)
         if not ok then return finish("failed",tostring(result)) end
         stream=result
-        op.output=stream
+        op.output,p.output=stream,stream
         if not execution.valid(op) or not saves.current(op) then return finish("cancelled",saves.changed) end
     end
     local env={LC_ALL="C"}
@@ -222,6 +255,7 @@ local function execute(p, args, callback, diagnostics, done)
                             vim.o.errorformat,
                         }, ","),
                     })
+                    p.qf={id=vim.fn.getqflist({id=0}).id,tab=op.tab}
                 end
 
                 if result.code ~= 0 then
@@ -252,16 +286,17 @@ local function execute(p, args, callback, diagnostics, done)
                 stream.finish(phase=="Building" and "Built" or "Completed")
             end
             finished = true
-            if active_job==job then active_job=nil end
-            p.busy,p.activity = false,nil
-            redraw()
+            if active_job~=job then return end
+            active_job=nil
+            p.busy,p.activity=false,nil
             if not execution.valid(op) then
-                return outcome(done, "cancelled", "Cancelled: stale CMake operation")
+                return rejected("cancelled","Cancelled: stale CMake operation")
             end
             if callback then
                 ok, err = pcall(callback, output)
-                if not ok then p.activity="Failed" return outcome(done, "failed", tostring(err)) end
+                if not ok then return rejected("failed",tostring(err)) end
             end
+            redraw()
             return outcome(done, "completed")
         end)
     end)
@@ -366,6 +401,40 @@ revalidate=function(p)
     end
     if report.managed then ownership.stale(p.root) end
     assert(p.target == "all" or p.available[p.target], "Selected target unavailable")
+    return report
+end
+
+-- A review ticket is not evidence about the live graph. Revoke readiness
+-- only on an independent check of the selected generation and observation.
+-- Never run this on redraw or use a historical plan to restore readiness.
+function M.verify_review(root,identity,preset)
+    local p=project(true)
+    if not p or p.root~=root or p.identity~=identity or p.preset~=preset
+        or p.busy or p.tree or p.variant then return nil,"Selection changed or busy" end
+    local ok,why=pcall(function()
+        if not p.ready then error(p.last_issue or "No verified configuration",0) end
+        local report=revalidate(p)
+        if report.managed then error("Project declarations changed",0) end
+        if p.invalid or p.persistence~="recorded" or p.verification then
+            error(p.preference_error or "Saved configuration unavailable",0)
+        end
+        local c,err=snapshot.context(p.last_discovery,p.configuration)
+        if not c then error(err,0) end
+        local record,issue=snapshot.load(c)
+        if not record then error(issue,0) end
+        local latest=record.latest
+        local delta=changes.compare(latest.inputs,p.last_inputs)
+        if latest.index.name~=p.last_discovery.index.name or latest.index.hash~=p.last_discovery.index.hash
+            or delta.build or delta.managed then error("Saved observation no longer matches the configuration",0) end
+    end)
+    if ok then return true end
+    local message=type(why)=="table" and (why.message or why.code) or tostring(why)
+    p.ready=false
+    p.verification=p.verification or {code=type(why)=="table" and why.code or "review",message=message}
+    p.last_issue=message
+    ownership.stale(root)
+    redraw()
+    return false,message
 end
 
 local function safe_preset(name)
@@ -715,7 +784,10 @@ local function configure(p,preset,callback,done,removed,choice)
         if s.tree then return vim.list_extend({"cmake","-S",p.root,"-B",s.dir},s.args or {}) end
         return {"cmake","--preset",preset}
     end)
-    if not ok then return outcome(done,"rejected",tostring(args)) end
+    if not ok then
+        result_state(op,"rejected",args)
+        return outcome(done,"rejected",tostring(args))
+    end
     p.ready=false
     p.verification=nil
     local function complete(status,reason)
@@ -733,6 +805,7 @@ local function configure(p,preset,callback,done,removed,choice)
                 end
             end
         end
+        if status~="completed" then result_state(op,status,reason) end
         if not done and status=="failed" and p.verification and execution.valid(op) then
             return require("core.project.verification").open(M.project_context(),preset,p.verification)
         end
@@ -789,7 +862,10 @@ local function configure(p,preset,callback,done,removed,choice)
                 end
             end
             if callback and execution.valid(op) then callback(p) end
-            if not done and execution.valid(op) then notify("Configured "..preset..(p.indexing and " • "..p.indexing or "")) end
+            if not done and p.ready and p.persistence=="recorded" and not p.busy
+                and execution.valid(op) and #vim.api.nvim_list_uis()==0 then
+                notify("Configured "..preset..(p.indexing and " • "..p.indexing or ""))
+            end
         end
         if not result.generator.multiConfig then return publish() end
         if selected and discovery.select(result,selected) then return publish(selected) end
@@ -1039,7 +1115,8 @@ local function build(p, callback, target)
     execute(p,build_args(p,op.build_target),function()
         if not p.attached then revalidate(p)
         else assert(config.cache(p.root,p.dir).digest==p.cache.digest,"Cache changed. Reattach the tree.") end
-        notify(op.save_warning or "Build successful",op.save_warning and vim.log.levels.WARN or nil)
+        if op.save_warning then notify(op.save_warning,vim.log.levels.WARN)
+        elseif #vim.api.nvim_list_uis()==0 then notify("Build successful") end
 
         if callback and current(op) then
             callback(p)
@@ -1404,7 +1481,7 @@ local function launch(p, executable)
     runtime.counter = runtime.counter + 1
 
     local run = {
-        id = runtime.counter,root=p.root,
+        id = runtime.counter,root=p.root,identity=p.identity,
         tab = op.tab,
         started = os.date("%Y-%m-%d %H:%M:%S"),
         preset = p.preset,dir=p.dir,configuration=p.configuration,tree=p.tree,multi=p.multi,
@@ -1522,7 +1599,8 @@ function M.debug_start(session)
     end
     runtime.counter=runtime.counter+1
     runtime.job,runtime.session=nil,session
-    runtime.run={id=runtime.counter,debug=true,tab=api.nvim_get_current_tabpage(),root=session.config.cwd}
+    runtime.run={id=runtime.counter,debug=true,tab=api.nvim_get_current_tabpage(),
+        root=session.config.cwd,identity=session.config.cwd and execution.identity(session.config.cwd)}
     vim.bo[runtime.buf].modifiable=true
     api.nvim_buf_set_lines(runtime.buf,0,-1,false,{""})
     vim.bo[runtime.buf].modifiable=false
@@ -1680,13 +1758,67 @@ function M.reset_launch()
 end
 
 -- Status line
-local function status_text(p)
+local function activity(p)
+    if p.busy then return p.activity or "Verifying" end
+    if p.verification or p.persistence=="unavailable" then return "Verification needed" end
+    if p.activity then return p.activity end
+    local dap=package.loaded.dap
+    local session=dap and dap.session and dap.session()
+    if session and session.config and session.config.cwd==p.root then
+        return session.stopped_thread_id and "Paused" or "Debugging"
+    end
+    if runtime.run and runtime.run.root==p.root and runtime.run.identity==p.identity and runtime.job then return "Running" end
+    return p.ready and "Ready" or "Not configured"
+end
 
+-- Only called by an operation's result handler, with its originating epoch.
+function M.review_result(root,epoch,state,reason)
+    local p=projects[root]
+    if p and p.review_epoch==epoch and not p.busy then
+        p.activity,p.last_issue=state,reason
+        redraw()
+    end
+end
+
+function M.presentation()
+    local p=cached()
+    if not p then return end
+    local cache=p.cache or {}
+    return {root=p.root,identity=p.identity,name=p.name,epoch=p.review_epoch,
+        preset=p.preset,tree=p.tree,dir=p.dir,target=p.target,launch=p.launch,
+        configuration=p.configuration,ready=p.ready,busy=p.busy,activity=activity(p),
+        compiler=p.ready and p.compiler or nil,
+        path=p.ready and (cache.CMAKE_CXX_COMPILER or cache.CMAKE_C_COMPILER) or nil,
+        generator=p.ready and (cache.CMAKE_GENERATOR or p.settings and p.settings.generator) or nil,
+        issue=p.last_issue or p.verification and p.verification.message or p.preference_error,
+        action=p.last_action,generation=p.last_discovery and p.last_discovery.index and p.last_discovery.index.name}
+end
+
+-- Explicit inspection only. Retained buffers and diagnostic ids are scoped
+-- to their originating tab and project, not merely the last visible split.
+function M.status_outputs()
+    local p=project(true)
+    if not p then return {} end
+    local tab=vim.api.nvim_get_current_tabpage()
+    local qf=vim.fn.getqflist({id=0,size=0})
+    local job=p.output
+    return {
+        diagnostics=p.qf and p.qf.tab==tab and p.qf.id==qf.id and qf.size>0 and qf.id or nil,
+        build=output_dock.retained(job) and job or nil,
+        runtime=runtime_valid() and runtime.run and runtime.run.tab==tab and runtime.run.root==p.root
+            and runtime.run.identity==p.identity and runtime.run or nil,
+    }
+end
+
+function M.show_runtime()
+    if not M.status_outputs().runtime then return end
+    local w=runtime_window()
+    if w then vim.api.nvim_set_current_win(w) else M.toggle_output() end
+end
+
+local function status_text(p)
     if not p then return "" end
-    local session=package.loaded.dap and package.loaded.dap.session()
-    local state=p.activity
-    if session and session.config.cwd==p.root then state=session.stopped_thread_id and "Paused" or "Debugging"
-    elseif runtime.run and runtime.run.root==p.root and runtime.job then state="Running" end
+    local state=activity(p)
     local compiler=p.ready and p.compiler and (" | "..p.compiler) or ""
     local cfg=(p.multi or compiler~="") and p.configuration and p.configuration~="" and (" | "..p.configuration) or ""
     local label=p.name..(vim.g.cpp_ascii and " | " or "  •  ")..(p.preset or "F4 Configure")..compiler..cfg.."  |  Target: "..p.target
@@ -1699,7 +1831,7 @@ end
 -- ==========================================
 
 function M.status() return status_text(project(true)) end
-function M.cached_status() return status_text(status_project) end
+function M.cached_status() return status_text(cached()) end
 
 function M.tidy(whole_project)
     if not whole_project and not focus_source() then return end
@@ -1919,7 +2051,8 @@ local function transition(root,preset,action)
         phase="probing"
         local dir=assert(uv.fs_mkdtemp("/tmp/nvim-adopt-XXXXXX"))
         local id=execution.identity(dir)
-        p.busy=true
+        p.busy,p.activity=true,"Verifying"
+        redraw()
         local ok,err=pcall(function()
             local ctx={root=root,preset=preset,build_dir=dir}
             request_query(dir,"codemodel-v2")
@@ -1927,7 +2060,7 @@ local function transition(root,preset,action)
             assert(execution.valid(op),"Workspace changed before probe")
             local r=vim.system({"cmake","--preset",preset,"-B",dir,"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"},
                 {cwd=root,text=true}):wait(120000)
-            assert(r.code==0,"Temporary configure failed: "..(r.stderr or ""):sub(-1200))
+            assert(r.code==0,"Temporary configure failed: "..(r.stderr or "").."\n"..(r.stdout or ""))
             assert(execution.valid(op) and id==execution.identity(dir),"Expired probe")
             local result,issue=discovery.read(ctx,{
                 context=ctx,operation=op,current=p.operation,before=false,success=true})
@@ -1935,7 +2068,8 @@ local function transition(root,preset,action)
             check(result)
             assert(discovery.verify(ctx,result),"Probe evidence changed")
         end)
-        p.busy=false
+        p.busy,p.activity=false,nil
+        redraw()
         assert(id and uv.fs_realpath(dir)==dir and execution.identity(dir)==id
             and vim.fn.delete(dir,"rf")==0,"Inspect retained temporary build: "..dir)
         if not ok then error(err,0) end
@@ -2147,10 +2281,18 @@ function M.setup()
         callback=M.cancel,
     })
     project(true)
-    vim.api.nvim_create_autocmd("DirChanged",{
-        group=vim.api.nvim_create_augroup("CMakeStatusContext",{clear=true}),
-        callback=function() project(true) end,
+    local group=vim.api.nvim_create_augroup("CMakeStatusContext",{clear=true})
+    vim.api.nvim_create_autocmd({"DirChanged","TabEnter","WinEnter"},{
+        group=group,callback=function()
+            if vim.api.nvim_win_get_config(0).relative=="" then project(true) end
+        end,
     })
+    vim.api.nvim_create_autocmd("TabClosed",{group=group,callback=function()
+        for tab in pairs(status_tabs) do
+            if not vim.api.nvim_tabpage_is_valid(tab) then status_tabs[tab]=nil end
+        end
+    end})
+    require("core.status_menu").setup()
     local function map(key, fn, desc)
         vim.keymap.set("n", key, fn, {
             silent = true,

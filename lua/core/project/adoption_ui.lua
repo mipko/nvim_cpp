@@ -33,6 +33,13 @@ end
 local function preview(v,options)
     local p,reason=A.prepare(v.root,v.preset,options)
     if not p then return warn("Ineligible: "..reason) end
+    if p.mode=="extension" then
+        local request=vim.deepcopy(options)
+        return require("core.project.extension_review").open(p,function(fresh)
+            if fresh then return preview({root=p.root,preset=p.preset},request) end
+            M.review(p.root,p.preset)
+        end)
+    end
     local lines={p.root.."  /  "..p.mode,p.preset.."   selection retained: "..(p.selection or "none"),
         p.steps,p.rollback,p.coverage,"a  apply changes    q  cancel"}
     if p.context then
@@ -130,6 +137,7 @@ function M.review(root,preset)
 end
 
 function M.open()
+    if vim.w.cpp_dialog then return warn("Finish the active dialog first.") end
     close()
     invalidate()
     local tag=serial

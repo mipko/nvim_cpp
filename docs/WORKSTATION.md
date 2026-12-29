@@ -85,3 +85,13 @@ Use Clang for LLVM output. In assembly select a short instruction sequence with 
 ## Installation and recovery
 
 See [Install alongside Neovim](INSTALL.md). Use the separate nvim-cpp launcher. A managed installation keeps its plugin and parser data in the activated version slot. Close running sessions before upgrades, repairs or rollback. Use --doctor to verify the active version. Ordinary Neovim and its preferences remain separate.
+
+## Project Status and managed target review
+
+In Normal mode press **Space j p** or use **:ProjectStatus**. The mapping is added only when free. On terminals that forward mouse input, left-click a project name for its overview, the configuration for F4, the build target for Space b t or the current activity for Build Status. The compiler, buffer role and cursor position are informational. Compact labels affect display only. If the terminal is too small for a sheet, enlarge it and reopen the command.
+
+Use j/k or the arrow keys to select, Tab to move focus, Enter to open and Esc to close. Use Configuration Details to read the full paths. Copy Path places the build directory in Neovim's unnamed register. Copy Root does the same for the source root. Build Status can reveal retained build output, diagnostics and runtime output separately. Unavailable actions explain why. A failed operation does not authorize launching a previous binary. Check **:messages** for history.
+
+For compatible projects, **:ProjectExtend** offers a new managed executable. Inspect every proposed path with j/k and Enter. In Exact CMake Changes use [ and ] for files, j/k or Page Up and Page Down to scroll, and Tab then Enter for Full Contents on a modification. A doubled backslash represents a literal backslash and \xHH a byte. Esc returns to the summary. Use q to cancel the review.
+
+Apply Changes or a opens a separate confirmation with Back selected. Move to Apply Changes and press Enter only after reviewing the CMake hook and trusting the project commands. Verification can execute project code. Only the current configuration is verified. Existing external registrations stay external. Successful verification still requires **:ProjectReviewDeclarations** before managed editing. If verification fails after commitment, inspect the reported changes and recovery evidence before continuing.

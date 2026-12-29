@@ -53,7 +53,8 @@ local function paint()
             local r=role(w)
             if w==dock() then o.cursorline=w==active end
             if o.winbar=="" then
-                if r=="source" then o.winbar="%#IdeTitle#  %t %m%= %Y  "
+                if r=="source" or vim.bo[api.nvim_win_get_buf(w)].filetype=="oil" then
+                    o.winbar="%#IdeTitle#  %t %m%= %{v:lua.require'core.statusline'.header()}  "
                 elseif r=="console" then o.winbar="%#IdeTitle#  REPL"
                 elseif r=="inspector" then o.winbar="%#IdeTitle#  %Y"
                 elseif vim.bo[api.nvim_win_get_buf(w)].buftype=="quickfix" then o.winbar="%#IdeTitle#  Quickfix" end

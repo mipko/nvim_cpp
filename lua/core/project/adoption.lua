@@ -76,10 +76,26 @@ end
 local function recheck(p,t,expected)
     local c=workspace(p.root)
     assert(epoch==t.epoch and t.hash==N.hash(p) and c.epoch==expected,"Stale adoption decision")
+    if p.mode=="extension" then need(engine.verify_review(p.root,p.identity,p.preset)) end
     local fresh=P.make(P.inspect(p.root,p.preset),t.options,c.target)
     fresh.launch=c.launch
     assert(N.hash(fresh)==p.fingerprint,"Adoption evidence changed. Review again.")
     safe(p)
+end
+
+-- Read-only check at explicit review boundaries. It cannot grant a
+-- permit. decide consumes the same ticket and repeats all checks.
+function M.current(plan)
+    return guarded(function()
+        local t=ticket
+        assert(t and t.plan==plan,"Superseded review")
+        recheck(plan,t,t.operation)
+        return true
+    end)
+end
+
+function M.dismiss(plan)
+    if ticket and ticket.plan==plan then M.invalidate() end
 end
 
 local function unchanged(p)
@@ -148,6 +164,7 @@ function M.decide(plan,confirmed,done)
         end
         local op,why=engine.begin_adoption(plan.root,plan.preset,plan.mode)
         if not op then return finish("denied",why) end
+        metrics.epoch=op.epoch
         recheck(plan,t,op.epoch)
         assert(op.valid(),"Adoption authorization expired")
         metrics.revalidate=(uv.hrtime()-started)/1e6

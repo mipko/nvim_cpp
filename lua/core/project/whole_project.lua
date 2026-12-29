@@ -258,7 +258,7 @@ local function activate(root, auto_configure)
         return
     end
 
-    notify("Configuring " .. preset .. "...")
+    if #vim.api.nvim_list_uis()==0 then notify("Configuring " .. preset .. "...") end
 
     cmake.use_preset(
         preset,

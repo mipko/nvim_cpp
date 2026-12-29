@@ -23,6 +23,14 @@ local function result(c,v,s,status,reason,prior)
         success=ok and after.external and after.base and after.base.name==s.name and after.base.dir==s.dir
         if not success then reason=ok and "Check the saved baseline with ProjectSync." or after end
     end
+    local engine=require("core.cmake")
+    local ctx=engine.project_context()
+    if ctx and ctx.root==c.root and ctx.epoch==v.operation then
+        local state
+        if committed and not success or recovery then state="Verification needed"
+        elseif not success then state=status=="cancelled" and "Cancelled" or "Failed" end
+        engine.review_result(c.root,v.operation,state,reason)
+    end
     local output={message(reason or "No additional diagnostics.")}
     local list=vim.fn.getqflist({id=0,items=0})
     if list.id~=prior then

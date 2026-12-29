@@ -74,6 +74,46 @@ function M.quickfix()
     vim.cmd("copen")
 end
 
+local retained=setmetatable({},{__mode="v"})
+local function attach(job,buf)
+    local win=vim.fn.bufwinid(buf)
+    if win==-1 then
+        workspace.bottom(10)
+        win=api.nvim_get_current_win()
+        api.nvim_win_set_buf(win,buf)
+        vim.w[win].cpp_output=true
+    end
+    job.buf,job.win=buf,win
+    if not visible_jobs[win] then
+        api.nvim_create_autocmd("WinClosed",{pattern=tostring(win),once=true,
+            callback=function() visible_jobs[win]=nil end})
+    end
+    visible_jobs[win]=job
+    size(win)
+    S.style(win)
+    vim.wo[win].winbar="%#IdeTitle#  BUILD OUTPUT"
+    vim.wo[win].number=false
+    vim.wo[win].relativenumber=false
+    vim.wo[win].signcolumn="no"
+    retained[buf]=job
+end
+
+function M.retained(job)
+    return job and job.tab==api.nvim_get_current_tabpage() and job.buf
+        and job.buf==vim.t.cpp_build_output and api.nvim_buf_is_valid(job.buf)
+        and retained[job.buf]==job
+end
+
+-- Reopen the retained buffer only. Do not allocate a new job or stream.
+function M.reveal(job)
+    if not M.retained(job) then return end
+    if not visible(job) then
+        attach(job,job.buf)
+        draw(job,job.status)
+    end
+    api.nvim_set_current_win(job.win)
+end
+
 function M.start(op,phase)
     local p=op.project
     local name=p.multi and (p.configuration or "") or ""
@@ -91,25 +131,7 @@ function M.start(op,phase)
             vim.bo[buf].undolevels=-1
             vim.t.cpp_build_output=buf
         end
-        local win=vim.fn.bufwinid(buf)
-        if win==-1 then
-            workspace.bottom(10)
-            win=api.nvim_get_current_win()
-            api.nvim_win_set_buf(win,buf)
-            vim.w[win].cpp_output=true
-        end
-        job.buf,job.win=buf,win
-        if not visible_jobs[win] then
-            api.nvim_create_autocmd("WinClosed",{pattern=tostring(win),once=true,
-                callback=function() visible_jobs[win]=nil end})
-        end
-        visible_jobs[win]=job
-        size(win)
-        S.style(win)
-        vim.wo[win].winbar="%#IdeTitle#  BUILD OUTPUT"
-        vim.wo[win].number=false
-        vim.wo[win].relativenumber=false
-        vim.wo[win].signcolumn="no"
+        attach(job,buf)
         vim.keymap.set("n","<CR>",function() if job.qf then diagnostics(job) end end,{buffer=buf,desc="Open diagnostics when available"})
         vim.keymap.set("n","q",workspace.close,{buffer=buf,desc="Hide build output"})
         if api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) else workspace.focus() end

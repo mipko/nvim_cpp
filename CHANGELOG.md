@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.0-rc.5
+
+- Open Project Status by keyboard or click individual sections of the status line.
+- Show build activity, compact project details and consistent File Explorer labels.
+- Inspect proposed managed executable changes by file before confirming.
+- Distinguish expired reviews from configurations that need verification.
+
 ## v1.2.0-rc.4
 
 - Create individual C++ sources, headers and pairs without converting an external CMake project.

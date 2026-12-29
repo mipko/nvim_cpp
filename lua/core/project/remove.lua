@@ -353,7 +353,7 @@ local function apply(
         local closing =
             buffers_to_close(root, paths)
 
-        notify("Validating project removal...")
+        if #vim.api.nvim_list_uis()==0 then notify("Validating project removal...") end
 
         local updated, err = tx.remove(
             root,

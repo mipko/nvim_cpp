@@ -2,11 +2,13 @@
 
 A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DAP. Edit a translation unit, follow a diagnostic, step into a call and inspect generated code in the same terminal. The launcher keeps the IDE separate from your regular Neovim setup.
 
-**v1.2.0-rc.4** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
+**v1.2.0-rc.5** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
 
 ![SignalLab in the installed IDE with Project Structure, clangd inlay hints and the active CMake preset](docs/screenshots/development.png)
 
 [Installation](docs/INSTALL.md) · [Keyboard reference](docs/KEYBINDINGS.md) · [Project workflow](docs/WORKSTATION.md) · [Debugger guide](docs/DEBUGGER.md) · [Release notes](RELEASE_NOTES.md)
+
+Use **Space j p** or **`:ProjectStatus`** to inspect project, configuration, target and build activity. See the [review controls](docs/WORKSTATION.md#project-status-and-managed-target-review) before applying a managed extension.
 
 ## Quick start
 
@@ -14,7 +16,7 @@ Place all five [release candidate](https://github.com/mipko/nvim_cpp/releases) a
 
 ```bash
 sha256sum -c SHA256SUMS
-file=nvim-cpp-ide-1.2.0-rc.4-linux-x86_64.run
+file=nvim-cpp-ide-1.2.0-rc.5-linux-x86_64.run
 bash "$file" --check
 bash "$file" --plan
 bash "$file" --no-sudo
@@ -108,7 +110,7 @@ Screens are captures of installed candidate builds using disposable projects. Th
 
 ## Tested environments
 
-The table records an earlier installer validation campaign. It does not establish rc.4 acceptance on every distribution. Every row covered user-local installation, upgrade, startup, compiler and CTest smoke tests and LLDB-DAP initialization. The native host used a cold online install. Guest systems started with earlier cold installations and upgraded offline to the validated candidate. System tools were provisioned separately. The table distinguishes live debugging from adapter capability checks.
+The table records an earlier installer validation campaign. It does not establish rc.5 acceptance on every distribution. Every row covered user-local installation, upgrade, startup, compiler and CTest smoke tests and LLDB-DAP initialization. The native host used a cold online install. Guest systems started with earlier cold installations and upgraded offline to the validated candidate. System tools were provisioned separately. The table distinguishes live debugging from adapter capability checks.
 
 | Distribution | Environment | Clang | Live debug | DAP memory reads advertised |
 | --- | --- | --- | --- | --- |
@@ -121,7 +123,7 @@ The table records an earlier installer validation campaign. It does not establis
 | openSUSE Leap 16.0 | KVM | 21.1.8 | Unverified | Yes |
 | openSUSE Tumbleweed 20261216 | KVM | 23.1.7 | Unverified | Yes |
 
-The earlier campaign covered 285 regression groups and 32 installer checks. The rc.4 terminal checks use pseudoterminals, with no physical VT test. Privileged package provisioning was tested for planning and refusal only. Chroots do not establish boot or desktop integration. Memory Inspector is unavailable with the tested Debian and Mint adapters. LLDB Python support was incomplete on Leap. Host policy may restrict debugging or profiling. Other distributions, architectures and musl are outside this matrix.
+The earlier campaign covered 285 regression groups and 32 installer checks. The rc.5 terminal checks use pseudoterminals, with no physical VT test. Privileged package provisioning was tested for planning and refusal only. Chroots do not establish boot or desktop integration. Memory Inspector is unavailable with the tested Debian and Mint adapters. LLDB Python support was incomplete on Leap. Host policy may restrict debugging or profiling. Other distributions, architectures and musl are outside this matrix.
 
 ## Maintenance
 

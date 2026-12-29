@@ -137,7 +137,11 @@ local function act(s,action)
     close(s)
     local ok,err=ownership.decide(v,action)
     if not ok then require("core.project.dialog").notify(err.message,vim.log.levels.WARN)
-    elseif action=="approve" then require("core.project.dialog").notify("Reviewed generated scope recorded.")
+    elseif action=="approve" then
+        local engine=require("core.cmake")
+        local state=engine.presentation()
+        if state and state.activity=="Review needed" then engine.review_result(state.root,state.epoch) end
+        require("core.project.dialog").notify("Reviewed generated scope recorded.")
     elseif action=="leave" then M.open() end
 end
 

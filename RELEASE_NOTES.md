@@ -1,40 +1,32 @@
-# Neovim C++ IDE v1.2.0-rc.4
+# Neovim C++ IDE v1.2.0-rc.5
 
-This Linux x86-64 glibc pre-release lets you add C++ files to an ordinary CMake project without converting it or editing its build declarations.
+Check a project's current configuration, switch targets and investigate a failed build from the status line. This prerelease also makes it easier to review proposed CMake edits before adding a managed executable.
 
-## Add files from Project Structure
+## Project Status
 
-1. Open your project as ordinary CMake. Press **Space j v** and select a folder, or select a file to use its parent folder.
-2. Press **a** or **+**. Choose **Source + Header**, **C++ Source File** or **C++ Header File**.
-3. Type a base name and press **Enter** to check the paths. In files-only mode, press **Shift+Tab**, then **Enter** on **Create Files**.
+Press **Space j p** in Normal mode, or run **`:ProjectStatus`**. The mapping is installed only when free. On terminals that forward mouse clicks, select a section of the status line directly.
 
-The tree reveals the files and the central editor opens the new source or header. Existing files block creation. The IDE leaves CMake and target registrations alone in files-only mode. Project rules such as a glob may discover new files later.
+- **Project** opens the project overview.
+- **Configuration** opens Build Configuration, also available with **F4**.
+- **Target** opens the build target selector, also available with **Space b t**.
+- **Activity** opens Build Status. Inspect diagnostics, build output and runtime output separately.
 
-- **d** creates a directory. **D** toggles dependency edges.
-- **Delete** opens a review. Removing a registration keeps the file. Deleting from disk requires a separate confirmation and moves eligible items to private recovery storage on the same filesystem. Keep the reported recovery path.
-- **F1** opens help for the current view. **?** also opens panel help and keeps its backward-search meaning in source buffers.
+Use Configuration Details for full paths when space is tight. The File Explorer header and status line now use the same panel name. Compact layouts retain essential verification warnings.
 
-## Choose how to integrate CMake
+## Review a managed executable
 
-**Convert Project** in the Add menu lets you review the configuration and build output before enabling IDE metadata and a synchronization baseline. Compatible projects can use a preset, local settings without presets, or an existing CMake build tree. Configure only projects you trust. CMake can execute project commands.
+In a supported project, run **`:ProjectExtend`**. Inspect each proposed path, the exact CMake changes and the full file contents. **Apply Changes** opens a separate confirmation with **Back** selected. Only proceed if you trust the project. Verification can execute project commands.
 
-After conversion, return to Add or use **Review CMake Targets** to inspect registration control and open a verified declaration when available. Conversion alone leaves external targets under CMake control. For a verified managed target, choose files only or explicitly create and register files. Where supported, adding a new managed executable has a separate preview and approval workflow. The IDE cannot safely rewrite arbitrary CMake declarations.
+If a proposal expires, review it again. If the project itself needs verification, check the details and reconfigure before preparing a fresh proposal. The IDE rejects stale changes. Existing external registrations remain external. Managed editing still requires a separate declaration review with **`:ProjectReviewDeclarations`**.
 
-## Keyboard, builds and debugging
-
-**F1** and **F4–F12** now work from Insert mode in Source Code. They dismiss an unaccepted completion, preserve your typed text and leave Insert before running the action. Cancelling returns to Normal mode. Running terminal jobs keep their input.
-
-- **F4** selects the configuration and compiler. **Space b t** selects the build target.
-- **F7** builds, **F6** builds and runs, **F5** starts debugging or continues a paused process, and **F8** runs tests. New launches retain the existing save checks and require a successful build. A failed build never launches the old executable.
-- **F9** toggles a breakpoint. **F10**, **F11** and **F12** step over, into and out.
-- Use **Ctrl+arrows** to move between panes and **Ctrl+Q** to close a closable pane. The tree stays on the left. Compact dialogs support keyboard navigation and indexed colors with ASCII fallback.
+You can still create source and header files without converting an external project. Use **a** or **+** in Project Structure. New build, run and debug requests retain the save checks. A failed build blocks launching the old executable.
 
 ## Install or upgrade
 
-The artifacts are unsigned. Verify their origin before executing anything. Download all five assets into an empty directory. Use Bash 4+, Python 3.9+ with TLS and a CA store, coreutils and Git. The user-local install expects compatible CMake, CTest, Ninja, GCC, Clang, LLVM and LLDB tools. Run the plan and check the [prerequisites](https://github.com/mipko/nvim_cpp/blob/v1.2.0-rc.4/docs/INSTALL.md) for details. A normal online install downloads pinned components.
+The artifacts are unsigned. Verify their origin before executing anything. Download all five assets into an empty directory. Use Bash 4+, Python 3.9+ with TLS and a CA store, coreutils and Git. The user-local install expects compatible CMake, CTest, Ninja, GCC, Clang, LLVM and LLDB tools. Run the plan and check the [prerequisites](https://github.com/mipko/nvim_cpp/blob/v1.2.0-rc.5/docs/INSTALL.md) for details. A normal online install downloads pinned components.
 
 ```bash
-file=nvim-cpp-ide-1.2.0-rc.4-linux-x86_64.run
+file=nvim-cpp-ide-1.2.0-rc.5-linux-x86_64.run
 sha256sum -c SHA256SUMS
 bash "$file" --check
 bash "$file" --info
@@ -47,4 +39,4 @@ PATH setup is optional for Bash, Zsh and Fish. Open a new shell after opting in,
 
 ## Limits
 
-Project options, compilers, generators and toolchains determine which configurations work. Some terminals intercept modified keys. RGB and indexed 16-color checks used pseudoterminals. A physical Linux virtual console was not tested for this release. The advanced extension preview is technical, a previous configure message can remain behind a result dialog, and very long paths can crowd the status line.
+This prerelease targets Linux x86-64 with glibc. Project settings, generators and available toolchains determine which configurations work. The IDE cannot rewrite arbitrary external CMake projects. Some terminals intercept modified keys or mouse input. RGB and indexed 16-color checks used pseudoterminals. Physical Linux virtual consoles were not tested.

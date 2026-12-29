@@ -131,9 +131,7 @@ local function activate_project(root, project, files)
 
     notify(
         "Project created: " .. project.name
-        .. "\nConfiguring "
-        .. project.default_preset
-        .. "..."
+        .. (#api.nvim_list_uis()==0 and "\nConfiguring "..project.default_preset.."..." or "")
     )
 
     local baseline=require("core.project.baseline")

@@ -171,7 +171,7 @@ function M.describe()
             mapped(group,"<C-s>","Configure")
             mapped(group,"?","Configuration details")
         end
-        for _,key in ipairs({"j","k","K","q","?","h","t","c","g","a","u","r"}) do
+        for _,key in ipairs({"j","k","K","q","?","[","]","h","t","c","g","a","u","r"}) do
             local m=mapping(key)
             if m and m.desc and not m.desc:match("^which%-key%-trigger") then mapped(group,key,m.desc) end
         end
@@ -187,7 +187,7 @@ function M.describe()
                 mapped(group,action.key,n==5 and debug_action() or nil)
             end
         end
-        for _,k in ipairs({"<leader>jv","<leader>jh","<leader>bt","<leader>js","<leader>dx"}) do
+        for _,k in ipairs({"<leader>jp","<leader>jv","<leader>jh","<leader>bt","<leader>js","<leader>dx"}) do
             local m=mapping(k)
             if m and m.desc then add("Project and debugger",k:gsub("<leader>","Space "),m.desc) end
         end

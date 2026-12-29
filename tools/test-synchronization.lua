@@ -132,9 +132,21 @@ T.group("cached health redraw does not read, hash, inspect or execute",function(
     local h=T.work(dir,mock,trace)
     h.configure()
     h.accept()
-    local components=require("plugins.statusline").opts.sections.lualine_x
+    -- The isolated runner has no plugins. Supply the mode string normally
+    -- provided by Lualine and execute the whole row in its render order.
+    mock(package.loaded,"lualine.utils.mode",{get_mode=function() return "NORMAL" end})
+    local sections=require("plugins.statusline").opts.sections
     local status=h.o.status
-    local preset=components[1][1]
+    local function preset()
+        local parts={}
+        for _,section in ipairs({"a","b","c","x","y","z"}) do
+            for _,item in ipairs(sections["lualine_"..section]) do
+                parts[#parts+1]=item[1]()
+                if item.color then item.color() end
+            end
+        end
+        return table.concat(parts)
+    end
     local function unexpected() error("redraw performed work") end
     for _,key in ipairs({"fs_stat","fs_lstat","fs_realpath","fs_open","fs_read","cwd","spawn"}) do
         mock(uv,key,unexpected)
