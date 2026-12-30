@@ -426,19 +426,25 @@ local function compilers(index,json)
     check(found,"Unlisted toolchains reply")
     local raw=json(entry.jsonFile,"toolchains")
     check(raw.kind=="toolchains" and vim.deep_equal(raw.version,entry.version),"Invalid toolchains data")
-    local out={}
+    -- File API toolchains enumerates enabled languages even when no target
+    -- compiles that language. Absence of the reply is distinct from NONE.
+    local out,languages={},{}
     for _,tc in ipairs(list(raw.toolchains,"toolchains")) do
-        local lang=tc.language
+        local lang=str(tc.language,"language")
+        languages[lang]=true
         if lang=="C" or lang=="CXX" then
             local c=object(tc.compiler,"compiler")
             check(not out[lang],"Ambiguous compiler evidence")
             if c.path and c.id then
                 out[lang]={path=str(c.path,"driver"),id=str(c.id,"compiler ID"),
                     version=str(c.version or "","version",true)}
+                for _,key in ipairs({"target","frontendVariant","simulateId","simulateVersion"}) do
+                    if type(c[key])=="string" then out[lang][key]=c[key] end
+                end
             end
         end
     end
-    return out
+    return out,languages
 end
 
 function M.normalize(ctx, index, json, fail)
@@ -484,7 +490,7 @@ function M.normalize(ctx, index, json, fail)
         check(path:sub(1,1) == "/" and vim.uv.fs_realpath(path) == expected,
             "CMake " .. field .. " mismatch", "identity_mismatch")
     end
-    local result = {schema=1, statsEdges=0, context=ctx, generator=gen, cmakeVersion=v,
+    local result = {schema=1, statsEdges=0, context=ctx, generator=gen, cmakeVersion=v, cmakeExecutable=tools.cmake,
         codemodelVersion=raw.version, diagnostics={}, configurations={},
         presetKnown=ctx.preset ~= nil, capabilities={
             languageStandard=minor>=2, directoryObjects=minor>=3,
@@ -495,7 +501,7 @@ function M.normalize(ctx, index, json, fail)
     if minor > 12 then
         table.insert(result.diagnostics, {code="newer_minor", minor=minor, known=12})
     end
-    result.compilers = compilers(index,json)
+    result.compilers,result.languages = compilers(index,json)
     result.cmakeFiles = cmake_files(index, json, raw.paths)
     result.capabilities.cmakeFiles = result.cmakeFiles ~= nil
     local configs = list(raw.configurations, "configurations")

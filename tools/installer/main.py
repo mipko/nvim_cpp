@@ -224,6 +224,7 @@ def main():
                 previous = slot
     if action in ("status","doctor"):
         paths, versions, missing, older = deps.probe(emit)
+        deps.clipboard(manager, emit)
         check(active,"No managed installation")
         layout.verified(active)
         for name,path in current["paths"].items():
@@ -259,6 +260,7 @@ def main():
             same = current["commit"]==meta["commit"] and current["version"]==meta["version"]
             if same and action!="repair":
                 layout.verified(active)
+                deps.clipboard(manager, emit)
                 emit("OK","Already installed. Verified active version.")
                 if not a.dry_run:
                     finish(layout,a)
@@ -284,21 +286,30 @@ def main():
             missing.append("certs")
     if action=="prepare-cache":
         missing,older = [n for n in missing if n=="certs"],[]
-    native = deps.packages(manager,missing,a.yes) if missing else []
+    clip = deps.clipboard(manager, emit) if action in ("install","upgrade") else None
+    # Clipboard alone must never block a user-only install. Only include it
+    # in a native transaction explicitly requested by the user.
+    requested = missing + ([clip] if clip and a.install_system_deps else [])
+    native = deps.packages(manager,requested,a.yes) if requested else []
     blocked = []
     if a.offline and need:
         blocked.append("Prepare this cache on a connected host with --prepare-cache")
     if older:
         blocked.append("Upgrade incompatible tools manually: "+", ".join(older))
-    if missing:
+    if requested:
         if native:
             emit("!","Native providers  "+shlex.join(native))
             if manager=="pacman":
                 emit("!","Use only on a fully updated system. Cancel if a full update is due. No database sync or partial upgrade.")
-        if not native or not a.install_system_deps:
+        if missing and (not native or not a.install_system_deps):
             blocked.append("Install missing tools first: "+", ".join(missing))
-        elif not shutil.which(native[0],path=deps.SYSTEM) or not shutil.which("sudo",path=deps.SYSTEM):
-            blocked.append("Package manager or sudo unavailable. Install dependencies manually.")
+        elif native and (not shutil.which(native[0],path=deps.SYSTEM) or not shutil.which("sudo",path=deps.SYSTEM)):
+            message = "Package manager or sudo unavailable. Install dependencies manually."
+            if missing:
+                blocked.append(message)
+            else:
+                emit("!",message)
+                native = []
     ancestor = layout.data
     while not ancestor.exists():
         ancestor=ancestor.parent
@@ -325,7 +336,16 @@ def main():
         code=4
         emit("!","System packages cannot be rolled back by this installer.")
         cmd = ["/usr/bin/sudo"]+(["-n"] if a.yes else [])+["/usr/bin/"+native[0],*native[1:]]
-        subprocess.run(cmd,check=True)
+        try:
+            subprocess.run(cmd,check=True)
+        except (OSError, subprocess.CalledProcessError):
+            if clip:
+                emit("!", "Package transaction failed. Clipboard tools unverified. "
+                          "Keep using IDE register 0 or retry without --install-system-deps.")
+            raise
+        if clip:
+            check(not deps.clipboard(manager, emit),
+                  "Clipboard tools still missing on PATH. No activation. Retry without --install-system-deps.")
         paths, versions, missing, older = deps.probe(emit)
         check(not (set(missing+older)-{"nvim"}),"Native package plan incomplete. Check providers manually.")
         fallback = "nvim" not in paths

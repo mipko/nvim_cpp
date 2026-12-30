@@ -45,7 +45,7 @@ local function paint()
     for _,w in ipairs(api.nvim_tabpage_list_wins(0)) do
         if vim.w[w].cpp_dialog or vim.w[w].project_review then
             local o=vim.wo[w]
-            local group=w==active and "IdeTitle" or "IdeQuiet"
+            local group=vim.w[w].cpp_amber and "IdeWarn" or w==active and "IdeTitle" or "IdeQuiet"
             local hi=o.winhighlight:gsub("FloatBorder:[^,]+","FloatBorder:"..group):gsub("FloatTitle:[^,]+","FloatTitle:"..group)
             if hi~=o.winhighlight then o.winhighlight=hi end
         elseif valid(w) and valid(dock()) then

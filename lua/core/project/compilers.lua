@@ -19,30 +19,18 @@ local function driver(path)
     return full
 end
 
-local versions={}
-local function version(path)
-    if vim.fs.dirname(path)~="/usr/bin" then return end
-    local binary=uv.fs_realpath(path)
-    if not binary or not binary:match("^/usr/bin/[^/]+$") or uv.fs_stat(binary).uid~=0 then return end
-    if not versions[binary] then
-        local ok,v=pcall(function()
-            local r=vim.system({path,"--version"},{text=true,cwd="/",timeout=1000,
-                clear_env=true,env={PATH="/usr/bin:/bin",LC_ALL="C"}}):wait()
-            return r.code==0 and r.stdout:match("^[^\n]-([0-9]+%.[0-9]+%.?[0-9]*)")
-        end)
-        versions[binary]=ok and v or false
+local inventory,search
+function M.discover(refresh)
+    if not refresh and inventory and search==vim.env.PATH then
+        return vim.tbl_filter(function(pair) return executable(pair.c) and executable(pair.cxx) end,vim.deepcopy(inventory))
     end
-    return versions[binary]
-end
-
-function M.discover()
     local found,seen,dirs={},{},{}
     local function pair(family,c,cxx,suffix)
         if not executable(cxx) or not executable(c) or #found>=64 then return end
         local id=uv.fs_realpath(c).."\n"..uv.fs_realpath(cxx)
         if seen[id] then return end
         seen[id]=true
-        local v=version(cxx) or suffix
+        local v=suffix
         found[#found+1]={family=family,c=c,cxx=cxx,
             label=family..(v and " "..v or "").."   "..cxx}
     end
@@ -69,6 +57,7 @@ function M.discover()
             end
         end
     end
+    inventory,search=vim.deepcopy(found),vim.env.PATH
     return found
 end
 
@@ -307,8 +296,7 @@ function M.verify(root,s,cache,result)
                     "CMake identified "..actual.id.." instead of "..r.family)
                 matched=true
             end
-            local name=actual.id=="GNU" and "GCC" or actual.id
-            label=label or name.." "..(actual.version:match("^%d+") or actual.version)
+            label=label or vim.fs.basename(actual.path)
         end
     end
     if r then

@@ -170,6 +170,9 @@ function M.describe()
         if panel=="Build Configuration" then
             mapped(group,"<C-s>","Configure")
             mapped(group,"?","Configuration details")
+            for key,text in pairs({m="Manage Presets",n="New Preset",b="Build & Test",o="Configure Output",r="Review Fresh cache reset"}) do
+                mapped(group,key,text)
+            end
         end
         for _,key in ipairs({"j","k","K","q","?","[","]","h","t","c","g","a","u","r"}) do
             local m=mapping(key)
@@ -187,7 +190,7 @@ function M.describe()
                 mapped(group,action.key,n==5 and debug_action() or nil)
             end
         end
-        for _,k in ipairs({"<leader>jp","<leader>jv","<leader>jh","<leader>bt","<leader>js","<leader>dx"}) do
+        for _,k in ipairs({"<leader>jp","<leader>jP","<leader>jv","<leader>jh","<leader>bt","<leader>js","<leader>dx"}) do
             local m=mapping(k)
             if m and m.desc then add("Project and debugger",k:gsub("<leader>","Space "),m.desc) end
         end

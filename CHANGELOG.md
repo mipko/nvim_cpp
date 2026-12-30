@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.0-rc.6
+
+- Manage personal and shared CMake presets and select build and test recipes in F4.
+- Inspect the configured driver separately from CMake identification and retain matching evidence across restarts.
+- Follow live configure output, browse recent attempts and confirm fresh configuration on eligible trees.
+- Copy retained output with an internal fallback and review missing desktop tools in the installer dependency plan.
+
 ## v1.2.0-rc.5
 
 - Open Project Status by keyboard or click individual sections of the status line.

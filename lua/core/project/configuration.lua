@@ -165,7 +165,7 @@ function M.load(p)
     p.revision=false
     if bytes then
         local v=decode(bytes)
-        fields(v,{schema=true,root=true,identity=true,preset=true,target=true,launch=true,build=true,dir=true,tree=true,configuration=true,link=true,variant=true})
+        fields(v,{schema=true,root=true,identity=true,preset=true,target=true,launch=true,build=true,dir=true,tree=true,configuration=true,link=true,variant=true,recipes=true})
         assert(v.schema==1 and v.root==p.root and IO.valid_identity(v.identity) and IO.valid_identity(v.build),
             "Invalid preference context")
         values(v)
@@ -184,6 +184,7 @@ function M.load(p)
             compilers.saved(v.preset,v.variant,assert(M.cache(p.root,dir),"Missing compiler cache"))
             p.variant=v.variant
         end
+        p.recipes=require("core.project.preset_recipes").validate(v.recipes)
         p.preset,p.target,p.launch=v.preset,v.target,v.launch
         p.dir,p.tree,p.configuration,p.link=dir,v.tree,v.configuration,v.link
         return
@@ -212,7 +213,7 @@ function M.save(p)
     local file=vim.fn.sha256(p.root)..".json"
     local build=assert(execution.identity(p.dir or p.root.."/build/"..p.preset))
     local data=vim.json.encode({schema=1,identity=p.identity,root=p.root,preset=p.preset,
-        target=p.target,launch=p.launch,build=build,dir=p.dir,tree=p.tree,configuration=p.configuration,link=p.link,variant=p.variant})
+        target=p.target,launch=p.launch,build=build,dir=p.dir,tree=p.tree,configuration=p.configuration,link=p.link,variant=p.variant,recipes=p.recipes})
     IO.replace(dir,file,data,p.revision,16384,check,function()
         assert(directory(false)==dir and execution.identity(p.root)==p.identity
             and execution.identity(p.dir or p.root.."/build/"..p.preset)==build,"Context replaced")

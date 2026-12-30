@@ -348,8 +348,7 @@ function M.setup()
     end,"Pin or follow expression")
     bind({"y"},function()
         if snapshot then
-            vim.fn.setreg('"',B.add(snapshot.start,snapshot.selection))
-            C.notify("Selected address copied to unnamed register")
+            require("core.clipboard").copy(B.add(snapshot.start,snapshot.selection))
         end
     end,"Copy selected address")
     for _,delta in ipairs({-1,1}) do

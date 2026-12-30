@@ -62,8 +62,7 @@ local function menu(origin,zone)
     local label=require("core.statusline").label(origin.buf)
     local function copy(d,path)
         d:close(checked(function()
-            assert(vim.fn.setreg('"',path,"v")==0,"Could not copy path")
-            ui.notify("Copied path to the unnamed register.")
+            require("core.clipboard").copy(path)
         end))
     end
     if zone=="details" then
@@ -72,15 +71,16 @@ local function menu(origin,zone)
             d:line("Project          "..p.name,"IdeAccent")
             d:line("Root             "..p.root)
             if not p.tree then d:line("Preset           "..(p.preset or "Not selected")) end
-            d:line("Configuration    "..(p.ready and p.configuration~="" and p.configuration or "Unspecified"))
-            d:line("Compiler         "..(p.path or p.compiler or "Unverified"))
+            d:line("Configuration    "..((p.ready or p.details) and p.configuration and p.configuration~="" and p.configuration or "Unspecified"))
+            if p.details then for _,row in ipairs(p.details) do d:line(row) end
+            else d:line("Compiler         "..(p.path or p.compiler or "Unverified")) end
             d:line("Generator        "..(p.generator or "Unverified"))
             d:line("Build tree       "..(p.tree and "Existing" or "Preset"))
             d:gap()
             d:line("Full build directory","IdeAccent")
             d:line(p.dir or "No build directory selected.")
             d:gap()
-            d:line("Copy Path copies the full build directory to the unnamed register.","IdeLabel")
+            d:line("Copy Path saves the build directory and requests system copy.","IdeLabel")
             d:button("root","Copy Root",function() copy(d,p.root) end)
             d:button("path","Copy Path",function() copy(d,p.dir) end,"IdeField",not p.dir)
             d:button("back","Back",function() d:close(checked(back)) end)
@@ -124,6 +124,7 @@ local function menu(origin,zone)
         if p.ready then config() target() end
         add("Build Status...",go("activity"))
     end
+    if p and zone~="activity" then add("Manage Presets...",vim.cmd.CMakePresetManager,nil,true) end
     if p then add("Configuration Details...",go("details")) end
     sheet.open({title=title,width=74,minimum=44,focus=1,move=function(d,delta)
         d.focus=((tonumber(d.focus) or 1)-1+delta)%#actions+1
@@ -137,7 +138,8 @@ local function menu(origin,zone)
             d:line("Mode      "..mode.."  |  "..(verified and "Verified" or p.activity),verified and "IdeOk" or "IdeWarn")
             d:gap()
             d:line(cfg..(p.compiler and " / "..p.compiler or "")..(p.ready and " / "..(p.configuration or "") or ""))
-            d:line("Build target: "..(p.ready and p.target or "Not verified"))
+            d:line("Build target: "..(p.ready and (p.effectiveTarget or p.target) or "Not verified"))
+            if p.ready and p.buildRecipe then d:line("Build preset: "..p.buildRecipe.."   IDE target: "..p.target) end
             d:gap() d:line("Choose an action","IdeAccent")
         else
             local failed=p.activity=="Failed"
@@ -146,7 +148,7 @@ local function menu(origin,zone)
                 if failed then state="! "..(p.action and p.action:match("^Building ") and "Build failed" or "Operation failed") end
                 d:line(state,failed and "IdeError" or p.ready and "IdeOk" or "IdeWarn")
             end
-            d:line(p.name.." / "..cfg.." / "..(p.ready and p.target or "-"),"IdeAccent")
+            d:line(p.name.." / "..cfg.." / "..(p.ready and (p.effectiveTarget or p.target) or "-"),"IdeAccent")
             if zone=="activity" then
                 if p.action then d:line((p.busy and "Current: " or "Last operation: ")..p.action,"IdeLabel") end
                 if p.issue then d:line(p.issue,"IdeWarn") end

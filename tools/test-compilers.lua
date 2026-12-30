@@ -29,6 +29,12 @@ local function harness(root,mock,trace)
     h.restart()
     function h.wait(expected)
         assert(vim.wait(45000,function() return not h.c.project_context().busy end),h.logs())
+        if expected~=false then
+            assert(vim.wait(2500,function()
+                local d=h.c.presentation()
+                return d and d.driver and d.driver.version
+            end),vim.inspect(h.c.presentation()))
+        end
         local p=h.c.project_context()
         assert(p.ready==(expected~=false),vim.inspect(p).." "..h.logs())
         return p
@@ -182,11 +188,11 @@ T.group("CC09 CC15 responsive shared F4 and cancel leave the project untouched",
         mock(vim.o,"lines",small and 18 or 40)
         require("core.cmake").select_preset()
         local function press(k) vim.fn.maparg(k,"n",false,true).callback() end
-        press("<Down>")
+        press("<Down>") press("<CR>")
         local text=table.concat(vim.api.nvim_buf_get_lines(0,0,-1,false),"\n")
         assert(text:find("GCC") and text:find("Clang"),text)
         if small then assert(not text:find("[\128-\255]"),text) end
-        press("<Esc>")
+        press("<Esc>") press("<Esc>")
         assert(editor==vim.api.nvim_get_current_win() and not uv.fs_stat(root.."/build"))
         assert(T.read(root.."/CMakePresets.json")==doc)
     end

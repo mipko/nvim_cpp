@@ -12,9 +12,9 @@
     "opensuse-tumbleweed": ["zypper", "rolling"]
   },
   "providers": {
-    "apt": {"clang++":"clang","clangd":"clangd","clang-format":"clang-format","clang-tidy":"clang-tidy","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"g++","ninja":"ninja-build","git":"git","certs":"ca-certificates"},
-    "pacman": {"clang++":"clang","clangd":"clang","clang-format":"clang","clang-tidy":"clang","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc","ninja":"ninja","git":"git","certs":"ca-certificates"},
-    "dnf": {"clang++":"clang","clangd":"clang-tools-extra","clang-format":"clang-tools-extra","clang-tidy":"clang-tools-extra","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc-c++","ninja":"ninja-build","git":"git-core","certs":"ca-certificates"},
-    "zypper": {"clang++":"clang","clangd":"clang-tools","clang-format":"clang","clang-tidy":"clang-tools","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc-c++","ninja":"ninja","git":"git-core","certs":"ca-certificates"}
+    "apt": {"clang++":"clang","clangd":"clangd","clang-format":"clang-format","clang-tidy":"clang-tidy","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"g++","ninja":"ninja-build","git":"git","certs":"ca-certificates","wl-copy":"wl-clipboard","xclip":"xclip"},
+    "pacman": {"clang++":"clang","clangd":"clang","clang-format":"clang","clang-tidy":"clang","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc","ninja":"ninja","git":"git","certs":"ca-certificates","wl-copy":"wl-clipboard","xclip":"xclip"},
+    "dnf": {"clang++":"clang","clangd":"clang-tools-extra","clang-format":"clang-tools-extra","clang-tidy":"clang-tools-extra","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc-c++","ninja":"ninja-build","git":"git-core","certs":"ca-certificates","wl-copy":"wl-clipboard","xclip":"xclip"},
+    "zypper": {"clang++":"clang","clangd":"clang-tools","clang-format":"clang","clang-tidy":"clang-tools","llvm-mca":"llvm","lldb-dap":"lldb","gcc":"gcc","g++":"gcc-c++","ninja":"ninja","git":"git-core","certs":"ca-certificates","wl-copy":"wl-clipboard","xclip":"xclip"}
   }
 }

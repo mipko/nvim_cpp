@@ -88,6 +88,38 @@ def packages(manager, missing, auto):
     return command + sorted({providers.get(k,"cmake" if k=="ctest" else k) for k in missing})
 
 
+def clipboard(manager, emit):
+    """Inspect only the caller's PATH. Never run helpers or access a selection."""
+    env = os.environ
+    wayland = bool(env.get("WAYLAND_DISPLAY"))
+    x11 = bool(env.get("DISPLAY"))
+    remote = any(env.get(k) for k in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"))
+    ci = env.get("CI", "").lower() not in ("", "0", "false", "no")
+    if remote or ci or env.get("XDG_SESSION_TYPE") == "tty" or not (wayland or x11):
+        emit("i", "No local desktop check. For desktop clipboard use wl-clipboard on Wayland "
+                  "or xclip on X11. Run --doctor in that session.")
+        return None
+
+    # A Wayland session can also expose DISPLAY through XWayland.
+    choices = []
+    if wayland:
+        choices.extend([("wl-copy", "wl-paste"), ("waycopy", "waypaste")])
+    if x11:
+        choices.extend([("xsel",), ("xclip",)])
+    for tools in choices:
+        if all(os.path.isabs(shutil.which(name) or "") for name in tools):
+            emit("OK", "Clipboard tools found: "+", ".join(tools)+". Transfer not tested.")
+            return None
+
+    tool = "wl-copy" if wayland else "xclip"
+    display = "Wayland" if wayland else "X11"
+    command = packages(manager, [tool], False)
+    hint = shlex.join(command) if command else ("wl-clipboard" if wayland else "xclip")
+    emit("!", f"{display} clipboard tools missing. IDE register 0 remains available. "
+              f"Manual install: {hint}")
+    return tool
+
+
 def version(path):
     try:
         out = subprocess.run([path,"--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

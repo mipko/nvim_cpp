@@ -24,7 +24,8 @@ local function warning(s,compiler,done)
         actions={"Back","Use project default","Continue"},focus=1},done)
 end
 
-function M.open(p,catalog,done,advanced,back)
+function M.open(p,catalog,done,advanced,back,initialChoice)
+    require("core.project.compiler_identity").reconcile(p)
     local root,entries=p.root,catalog.entries
     local native=require("core.project.baseline").native(root)
     local options,drivers={},{}
@@ -55,12 +56,20 @@ function M.open(p,catalog,done,advanced,back)
         entries.Local={name="Local",label=options[1].label,hash=catalog.hash,
             fixedEnvironment=vim.env.CC or vim.env.CXX,toolchain=vim.env.CMAKE_TOOLCHAIN_FILE}
     end
+    local direct=p.tree and not p.variant and p.dir and p.preset and not entries[p.preset]
+    if direct then
+        local s={name=p.preset,label="Direct: "..p.preset,dir=p.dir,tree=true,direct=true,
+            hash=p.settings and p.settings.hash,generator=p.cache and p.cache.CMAKE_GENERATOR,configuration=p.configuration}
+        entries[p.preset]=s
+        options[#options+1]={value=p.preset,label=s.label}
+    end
     local initial=options[1].value
     for _,option in ipairs(options) do
         if not entries[option.value].problem then initial=option.value break end
     end
     if entries[p.preset] and not entries[p.preset].problem and (not p.variant or current) then initial=p.preset end
-    local form={title="Build Configuration",review=back~=nil,on_cancel=back,project=p.name,root=root,choices=choices,options=options,
+    if initialChoice and entries[initialChoice] then initial,selected=initialChoice,"default" end
+    local form={context=p,title="Build Configuration",review=back~=nil,on_cancel=back,project=p.name,root=root,choices=choices,options=options,
         focus=#options>1 and "preset" or "compiler",fields={
             {name="preset",options=options,default=initial},{name="compiler",options=choices,default=selected},
             {name="mode",default=custom and current.file and "file" or "pair"},
@@ -74,11 +83,15 @@ function M.open(p,catalog,done,advanced,back)
                 assert(v.file:sub(1,1)=="/","Enter an absolute toolchain file path.")
                 choice.file=v.file
             else
+                form.invalid="c"
+                assert(v.c~="" or v.cxx~="","Enter an absolute C executable or C++ executable path.")
                 for _,key in ipairs({"c","cxx"}) do
-                    form.invalid=key
-                    assert(v[key]:sub(1,1)=="/" and vim.fn.executable(v[key])==1 and not v[key]:find("[;%c]"),
-                        "Enter an absolute "..(key=="c" and "C" or "C++").." executable path without flags.")
-                    choice[key]=v[key]
+                    if v[key]~="" then
+                        form.invalid=key
+                        assert(v[key]:sub(1,1)=="/" and vim.fn.executable(v[key])==1 and not v[key]:find("[;%c]"),
+                            "Enter an absolute "..(key=="c" and "C" or "C++").." executable path without flags.")
+                        choice[key]=v[key]
+                    end
                 end
             end
         end
@@ -88,6 +101,7 @@ function M.open(p,catalog,done,advanced,back)
     end
     local function effective(v)
         local s=assert(entries[v.preset],"Select an available preset")
+        if s.direct then return s,true end
         local sibling=tools.sibling(catalog,s,drivers[v.compiler],native)
         return sibling or s,not localBuild and (v.compiler=="default" or sibling~=nil)
     end
@@ -97,8 +111,23 @@ function M.open(p,catalog,done,advanced,back)
         local s,bound=effective(v)
         v.preset=s.name
         form.base,form.bound,form.label=s,bound,localBuild and s.label or label(s)
+        form.manage=not back and "Manage Presets..." or nil
+        if name=="preset" or name=="compiler" then form.pending=nil end
+        form.requestC=drivers[v.compiler] and drivers[v.compiler].c
+        form.request=drivers[v.compiler] and drivers[v.compiler].cxx or v.compiler=="custom" and (v.mode=="file" and v.file or v.cxx~="" and v.cxx or v.c)
+        form.cfg,form.recipes=nil,nil
+        if bound and not back then
+            local R=require("core.project.preset_recipes")
+            form.cfg=s.name==p.preset and p.configuration or s.configuration
+            local r=form.pending or R.get(p,s,form.cfg)
+            if r or #(s.build or {})+#(s.test or {})>0 then
+                local function title(k) return not r and "Auto" or r[k]=="" and "IDE default" or r[k] end
+                local build,test=title("build"),title("test")
+                form.recipes=(build==test and build or "Build: "..build.."   Test: "..test).."   •   Target: "..R.scope(s,form.cfg,p.target,r)
+            end
+        end
         form.note=#options>1 and "[Choose preset >]" or localBuild and "" or "Only available preset"
-        form.conflict=s.problem or bound and not s.dir and "No preset directory. Use Other build configurations."
+        form.conflict=s.direct and v.compiler~="default" and "Use Other configurations for a new direct compiler." or s.problem or bound and not s.dir and "No preset directory. Use Other build configurations."
             or not bound and v.compiler~="default" and (s.compilerPath or s.cCompiler or s.fixedEnvironment or s.toolchain)
             and "Compiler or toolchain pinned. Use Project default or another preset." or nil
         form.warn=not bound and not form.conflict and #tools.associations(s)>0
@@ -115,19 +144,32 @@ function M.open(p,catalog,done,advanced,back)
     function form.validate(v)
         submitted=nil
         local s,bound=effective(v)
+        assert(v.compiler=="default" or v.compiler=="custom" or drivers[v.compiler],"Compiler unavailable. Select a driver.")
         form.invalid="compiler"
         if form.conflict then error(form.conflict,0) end
+        if s.direct then
+            local tree=require("core.project.configuration").tree(root,s.dir,s.name)
+            assert(not p.cache or p.cache.digest==tree.hash,"Cache changed. Use Other configurations.")
+            submitted=tree
+            submitted.draft=tools.inspect(root,tree)
+            return
+        end
         if bound then
             assert(s.dir==P.path(root,v.dir),"Use the original preset directory.")
             if drivers[v.compiler] then
                 assert(require("core.project.baseline").native(root),"Native declarations changed. Reopen F4.")
             end
             s=vim.deepcopy(s)
+            s.pendingRecipe=form.pending
+            if s.pendingRecipe then s.selected=s.pendingRecipe.configuration end
             s.nativeSwitch=drivers[v.compiler]~=nil
         else
             local r=recipe(v)
             form.invalid="dir"
             s=tools.variant(root,catalog,s,r,P.path(root,v.dir))
+        end
+        if v.compiler=="custom" and v.mode=="pair" then
+            s.chosen=require("core.project.compiler_identity").selection(v.c,v.cxx)
         end
         s.draft=tools.inspect(root,s)
         submitted=s
@@ -184,21 +226,115 @@ function M.open(p,catalog,done,advanced,back)
                 if default then v.compiler="default" d.focus="compiler" change("compiler") end
             end)
         end
+        local function manage(create)
+            if not valid() or not form.manage then return end
+            close(d,true)
+            require("core.project.preset_manager").open(create==true)
+        end
+        local function associations()
+            if not form.bound then return end
+            require("core.project.preset_manager").associations(p,form.base,form.cfg,form.pending,function(r)
+                if not valid() then return end
+                form.pending=r
+                local dir=v.dir
+                change("recipes")
+                v.dir=dir
+                render()
+            end)
+        end
         local function pick()
             if #options==1 then return end
-            vim.ui.select(catalog.names,{prompt="Choose CMake Preset",draft=true,active=v.preset,
+            local names=vim.tbl_map(function(o) return o.value end,options)
+            vim.ui.select(names,{prompt="Choose CMake Preset",draft=true,manager=form.manage,active=v.preset,
                 format_item=function(id) return entries[id].label end,
-                detail=function(id) return entries[id].label~=id and id or "" end},function(id)
+                detail=function(id) return entries[id].label~=id and id or "" end},function(id,action)
+                if action=="manage" then return manage() end
                 if not valid() then return end
                 d.focus="preset"
                 if id and id~=v.preset then v.preset=id change("preset") else render() end
             end)
         end
+        local pages=require("core.project.preset_pages")
+        local cmake=require("core.cmake")
+        local function chooser()
+            local _,active,same=view.scope(d)
+            local once,paths={},{}
+            -- Consent is only for the displayed invocations of the verified
+            -- active configuration. Never take a command from a cache row.
+            if same and active then
+                for _,lang in ipairs({"C","CXX"}) do
+                    local driver=active[lang]
+                    local path=driver and driver.path
+                    if path and not driver.args and driver.requested==path and not once[path]
+                        and not path:find("%c") and vim.fn.strtrans(path)==path then
+                        once[path]=require("core.project.compiler_identity").stamp(path)
+                        if once[path] then paths[#paths+1]=path end
+                    end
+                end
+            end
+            pages.page("Compiler",v.compiler,function(w)
+                for _,o in ipairs(choices) do
+                    local label=o.value=="default" and not localBuild and "Preset default" or o.label
+                    local driver=active and (active.CXX or active.C)
+                    if driver and driver.version and driver.path==o.value then label=driver.label.."   "..driver.path end
+                    w:option(o.value,(o.value==v.compiler and "(*) " or "( ) ")..label,function()
+                        w:close(function()
+                            if valid() and o.value~=v.compiler then v.compiler=o.value change("compiler") end
+                        end)
+                    end)
+                end
+                w:button("back","Cancel",function() w:close() end)
+                for _,path in ipairs(paths) do w:detail("Refresh runs",path.." --version","IdeWarn") end
+                w:button("refresh","Refresh",function()
+                    if d.closed or not api.nvim_win_is_valid(d.win) or not api.nvim_win_call(d.win,valid) then return end
+                    local pairs=require("core.project.preset_options").drivers(true)
+                    if same and active then cmake.refresh_compiler(active,next(once) and once or nil) end
+                    while #choices>2 do table.remove(choices,2) end
+                    drivers={}
+                    for _,pair in ipairs(pairs) do
+                        drivers[pair.cxx]=pair
+                        table.insert(choices,#choices,{value=pair.cxx,label=pair.label})
+                    end
+                    w.render()
+                end)
+            end)
+        end
+        local function browse(name)
+            if name~="dir" and name~="c" and name~="cxx" and name~="file" then return end
+            d.focus=name
+            require("core.project.browser").choose(root,v[name],name=="dir" and "directory" or name=="file" and "file" or "compiler",
+                function(file) if valid() then v[name]=file change(name) end end)
+        end
+        local function output()
+            local ctx=view.scope(d)
+            api.nvim_win_set_config(d.win,{hide=true})
+            api.nvim_set_current_win(d.origin)
+            require("core.configure_output").open(ctx,false,function()
+                if d.closed or not api.nvim_win_is_valid(d.win) then return end
+                api.nvim_win_set_config(d.win,{hide=false})
+                api.nvim_set_current_win(d.win)
+                if valid() then render() else close(d) end
+            end)
+        end
+        local function fresh()
+            local _,_,same=view.scope(d)
+            if not same then return pages.lines("Fresh Unavailable",{"Apply and verify this configuration first. Use ordinary Configure."}) end
+            cmake.reconfigure_fresh(p,function()
+                if valid() and select(3,view.scope(d)) then close(d,true) return true end
+            end)
+        end
         local function enter()
             if not valid() then return end
             local name=d.focus
+            if name=="manage" or name=="new" then return manage(name=="new") end
+            if name=="recipes" then
+                if form.bound and not form.base.direct then return associations() end
+                return pages.lines("Build & Test",{"Independent tree: direct build and test.","Target: "..(p.target or "all")})
+            end
+            if name=="output" then return output() end
+            if name=="fresh" then return fresh() end
             if name=="preset" then return pick() end
-            if name=="compiler" then return end
+            if name=="compiler" then return chooser() end
             if name=="submit" then return submit() end
             if name=="cancel" then return close(d) end
             if name=="advanced" then
@@ -240,6 +376,7 @@ function M.open(p,catalog,done,advanced,back)
                 if m.wincol>=hit[1] and m.wincol<=hit[2] then
                     if hit[3]=="fixed" then return end
                     if hit[3]=="details" then return view.details(d) end
+                    if hit[3]:match("^browse") then return browse(hit[3]:sub(7)) end
                     d.focus=hit[3]
                     if hit[4] then v.compiler=hit[4] return change("compiler") end
                     render()
@@ -257,6 +394,17 @@ function M.open(p,catalog,done,advanced,back)
             end,{buffer=d.buf,silent=true,nowait=true})
         end
         bind("<C-s>",submit)
+        bind("m",manage)
+        bind("n",function() manage(true) end)
+        for k,id in pairs({b="recipes",o="output",r="fresh"}) do
+            bind(k,function()
+                if not form.manage then return end
+                if id=="output" then return output() end
+                if id=="fresh" then return fresh() end
+                d.focus=id render() enter()
+            end)
+        end
+        bind("<F3>",function() browse(d.focus) end)
         bind("<Tab>",function() move(1) end)
         bind("<S-Tab>",function() move(-1) end)
         bind("<LeftMouse>",function() click(vim.fn.getmousepos()) end)
@@ -274,6 +422,7 @@ function M.open(p,catalog,done,advanced,back)
         end
         api.nvim_create_autocmd("VimResized",{buffer=d.buf,callback=render})
         change()
+        form.original=vim.deepcopy(v)
     end
     return ui.open(form)
 end

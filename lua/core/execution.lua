@@ -124,6 +124,7 @@ local function dirty(root, only)
     return entries
 end
 
+M.dirty=dirty
 function M.prepare(root, valid, disk_only, only)
     local list=dirty(root,only)
     if not disk_only and vim.g.cpp_save_before_build==true then

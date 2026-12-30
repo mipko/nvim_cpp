@@ -64,6 +64,21 @@ Install the distro's Bash, Python 3, coreutils and CA certificates first. All ro
 
 These are test targets. See the [tested environments](../README.md#tested-environments) for actual coverage. Arch proper, Ubuntu 24.04, other Mint releases and Fedora 45 have no independent coverage here. Unknown distributions use preinstalled dependencies only. Musl, ARM, WSL and other operating systems are outside this candidate. Optional tools include LLVM utilities (opt, llc, llvm-objdump, llvm-symbolizer), compiler-rt sanitizers, GoogleTest, Google Benchmark, pkg-config, make, ripgrep, fd or fdfind, fzf, Tree-sitter CLI, perf and Nerd Fonts. Check project-specific CMake dependencies and library linkage separately. The OS can restrict perf and debugging. An executable on PATH is no guarantee of access.
 
+### Desktop clipboard
+
+Run the installer from the local desktop where you will use the IDE. For a new installation, review the native package plan and proceed only if you approve it. For an upgrade, add `--upgrade` to both commands.
+
+```bash
+bash "$file" --install-system-deps --plan
+bash "$file" --install-system-deps
+```
+
+The installer checks executable names on PATH without running clipboard tools or reading your selection. With WAYLAND_DISPLAY it looks for both wl-copy and wl-paste from **wl-clipboard**, or an existing waycopy and waypaste pair. With DISPLAY it also accepts xsel or xclip. When both displays are advertised, an existing usable toolset for either display satisfies the dependency check. If none is found, the plan selects **wl-clipboard** for Wayland or **xclip** for X11 alone. The apt, pacman, dnf and zypper mappings use these package names. Availability depends on your enabled repositories.
+
+Desktop tools join the approved native transaction for a new install or version upgrade. Default user-only, `--no-sudo` and offline installs only give advice about a missing helper. `--yes` alone never authorizes host packages. If a requested package transaction fails, check the error before retrying. The installer keeps the previous activation. You can install the missing tools manually or retry without system package installation when the required tools are present. Rollback never removes system packages.
+
+Headless, SSH, CI and text-console installs skip graphical packages. If you switch to a desktop later, run `bash "$file" --doctor` there and use the suggested manual package command. On unrecognized distributions use your own package manager. A desktop session type alone does not establish display access. Ensure the IDE can reach the same display and run `:checkhealth vim.provider`. Confirm by copying harmless text with **y** in Configure Output and pasting in another application. Inside Neovim use `"0p` for the internal copy. Terminal OSC 52 remains dependent on terminal and provider settings.
+
 ## Offline use
 
 On a connected supported host run `bash "$file" --prepare-cache --cache /absolute/cache --yes`. Copy the cache intact to the offline host. Use `bash "$file" --offline --cache /absolute/cache --no-sudo --yes`. Native tools are still required. The default cache is under XDG_CACHE_HOME/nvim-cpp-ide/sources-v1. Each blob uses its SHA-256 as the filename. Missing or corrupted inputs block installation. Preserve a bad cache separately and prepare a fresh one. Offline mode covers installation, not subsequent user-initiated CMake downloads.

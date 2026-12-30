@@ -32,6 +32,10 @@ run tools/test-managed-flow.lua || status=1
 run tools/test-identity.lua || status=1
 run tools/test-compilers.lua || status=1
 run tools/test-f4.lua || status=1
+run tools/test-configure.lua || status=1
+run tools/test-polish.lua || status=1
+run tools/test-persistence.lua || status=1
+run tools/test-clipboard.lua || status=1
 run tools/test-continuations.lua || status=1
 run tools/test-boundaries.lua || status=1
 run tools/test-p1.lua || status=1
@@ -57,4 +61,5 @@ run tools/test-external-add.lua || status=1
 run tools/test-integration.lua || status=1
 run tools/test-release.lua || status=1
 run tools/test-status.lua || status=1
+run tools/test-preset-manager.lua || status=1
 exit "$status"

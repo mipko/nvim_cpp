@@ -69,15 +69,34 @@ T.group("RC3 single compiler PATH, custom input and Configure emphasis",function
         local api=vim.api
         local function button()
             local lines=api.nvim_buf_get_lines(0,0,-1,false)
-            assert(table.concat(lines):find("GCC") and not table.concat(lines):find("Clang"))
             for _,m in ipairs(api.nvim_buf_get_extmarks(0,-1,0,-1,{details=true})) do
-                if m[4].end_col and lines[m[2]+1]:sub(m[3]+1,m[4].end_col):match("^%s*Configure%s*$") then
+                if m[4].end_col and lines[m[2]+1]:find("Cancel") and lines[m[2]+1]:sub(m[3]+1,m[4].end_col):match("^%s*Configure%s*$") then
                     return m[4].hl_group
                 end
             end
         end
         local function key(k) vim.fn.maparg(k,"n",false,true).callback() end
-        assert(button()=="IdePrimary")
+        key("<CR>")
+        local menu=table.concat(api.nvim_buf_get_lines(0,0,-1,false))
+        assert(menu:find("GCC") and not menu:find("Clang"))
+        key("<Esc>")
+        -- rc.6 single-focus rule: Configure is blue until it owns focus.
+        assert(button()=="IdeAccent")
+        local function primary()
+            local hits={}
+            for _,mark in ipairs(api.nvim_buf_get_extmarks(0,-1,0,-1,{details=true})) do
+                if mark[4].hl_group=="IdePrimary" then
+                    table.insert(hits,api.nvim_buf_get_lines(0,mark[2],mark[2]+1,false)[1]:sub(mark[3]+1,mark[4].end_col))
+                end
+            end
+            return hits
+        end
+        assert(#primary()==0)
+        local steps=0
+        repeat key("<Tab>") steps=steps+1 until #primary()>0 or steps>20
+        assert(steps<=20 and #primary()==1)
+        for _=1,steps do key("<S-Tab>") end
+        assert(#primary()==0 and button()=="IdeAccent")
         key("<Down>") key("<Down>")
         assert(button()=="IdeMuted")
         key("<C-s>")

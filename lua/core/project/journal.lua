@@ -7,7 +7,7 @@ local IO=require("core.project.observation_io")
 local limit=12*1024^2
 local active={}
 local session=sha(tostring(uv.hrtime())..":"..uv.os_getpid())
-local allowed={["CMakePresets.json"]=true,["CMakeLists.txt"]=true,[".project.json"]=true,["cmake/targets.cmake"]=true,
+local allowed={["CMakeUserPresets.json"]=true,["CMakePresets.json"]=true,["CMakeLists.txt"]=true,[".project.json"]=true,["cmake/targets.cmake"]=true,
     ["cmake/subprojects.json"]=true,["cmake/subprojects.cmake"]=true}
 local function checked(ok,reason) assert(ok,reason) return ok end
 local function stat(path)

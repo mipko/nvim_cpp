@@ -24,6 +24,7 @@ local function notify(message, level)
 end
 
 local config=require("core.project.configuration")
+local driver_identity=require("core.project.compiler_identity")
 
 local function project(silent)
     local root = execution.root()
@@ -54,6 +55,7 @@ local function project(silent)
     }
 
     local loaded,err=pcall(config.load,p)
+    if loaded and p.revision and p.dir then pcall(driver_identity.restore,p) end
     if not loaded then
         p.invalid=true
         p.preference_error=tostring(err)
@@ -88,6 +90,7 @@ local function save(p,verified)
 end
 
 local compilers=require("core.project.compilers")
+local recipes=require("core.project.preset_recipes")
 local presets=require("core.project.presets")
 local setup=require("core.project.build_setup")
 local IO=require("core.project.observation_io")
@@ -129,7 +132,7 @@ local function result_state(op,status,reason)
 end
 
 local revalidate
-local function execute(p, args, callback, diagnostics, done)
+local function execute(p, args, callback, diagnostics, done, spec)
     local op = p.operation
     local function rejected(status,why)
         if op then result_state(op,status,why) end
@@ -164,7 +167,7 @@ local function execute(p, args, callback, diagnostics, done)
     local job={op=op}
     active_job=job
     p.busy = true
-    local target=op.build_target or p.target
+    local target=op.effective_target or op.build_target or p.target
     local activity=args[2]=="--build" and ("Building "..(target=="all" and p.name or target))
         or args[1]=="cmake" and ("Configuring "..op.requested)
         or args[1]=="ctest" and "Running tests" or "Checking code"
@@ -199,7 +202,7 @@ local function execute(p, args, callback, diagnostics, done)
     if not execution.valid(op) then
         return finish("cancelled", "Cancelled: operation changed")
     end
-    if op.inputs then
+    if op.inputs and not spec then
         local ok,result=pcall(output_dock.start,op,phase)
         if not ok then return finish("failed",tostring(result)) end
         stream=result
@@ -209,7 +212,8 @@ local function execute(p, args, callback, diagnostics, done)
     local env={LC_ALL="C"}
     local isolated=args[1]=="/usr/bin/python3"
     if isolated then env.PATH="/usr/bin:/bin"
-    elseif p.variant and (phase=="Building" or phase=="Testing") then
+    elseif (p.variant or p.settings and p.settings.recipe and not vim.tbl_contains(args,"--preset"))
+        and (phase=="Building" or phase=="Testing") then
         -- Build/test presets bind to the original binaryDir. Invoke the
         -- selected tree directly and carry its configure environment.
         env=vim.tbl_extend("force",vim.fn.environ(),env)
@@ -218,8 +222,22 @@ local function execute(p, args, callback, diagnostics, done)
         end
         isolated=true
     end
+    local log=spec and require("core.configure_output")
+    local attempt
+    if log then
+        local ok,value=pcall(log.start,op,spec,args,op.fresh~=nil)
+        if not ok then return finish("rejected","Cannot open Configure Output: "..tostring(value)) end
+        attempt=value
+    end
+    if attempt then p.last_configure=attempt.id end
+    if not execution.valid(op) then return finish("cancelled","Workspace changed before launch") end
+    if op.fresh and spec then
+        local ok,err=pcall(require("core.project.fresh").dispatch,op.fresh)
+        if not ok then return finish("cancelled",tostring(err)) end
+    end
     local started, process = pcall(vim.system, args, {
-        stdout=stream and stream.read,stderr=stream and stream.read,
+        stdout=attempt and log.reader(attempt,"out") or stream and stream.read,
+        stderr=attempt and log.reader(attempt,"err") or stream and stream.read,
         cwd = p.root,
         timeout = 900000,
         text = true,
@@ -227,6 +245,7 @@ local function execute(p, args, callback, diagnostics, done)
     }, function(result)
         vim.schedule(function()
             if finished then return end
+            local transcript=attempt and log.exit(attempt,result)
             if not execution.valid(op) then
                 return finish("cancelled", "Cancelled: stale CMake operation")
             end
@@ -234,7 +253,7 @@ local function execute(p, args, callback, diagnostics, done)
             local ok, err = pcall(function()
                 redraw()
 
-                output = stream and stream.text~="" and stream.text or
+                output = transcript or stream and stream.text~="" and stream.text or
                     (result.stdout or "") .. "\n" .. (result.stderr or "")
 
                 if result.signal and result.signal~=0 then error("Process terminated by signal "..result.signal) end
@@ -259,7 +278,7 @@ local function execute(p, args, callback, diagnostics, done)
                 end
 
                 if result.code ~= 0 then
-                    if not stream and not op.inline_diagnostics then
+                    if not attempt and not stream and not op.inline_diagnostics then
                         local origin=vim.api.nvim_get_current_win()
                         vim.cmd("botright copen")
                         if vim.api.nvim_win_is_valid(origin) then vim.api.nvim_set_current_win(origin) end
@@ -688,9 +707,17 @@ local function activate(p,op,s,cache,result,graph,available,inputs,removed)
     local function absent(name) return not available[name] or (removed and removed[name]) end
     if target~="all" and absent(target) then target="all" end
     if launch and (absent(launch) or not available[launch].executable) then launch=nil end
+    if s.pendingRecipe then recipes.choice(s,graph.name,s.pendingRecipe) end
     p.name=graph.projects[1] and graph.projects[1].name or p.name
     p.configuration,p.multi=graph.name,result.generator.multiConfig
     presets.associate(s,graph.name)
+    if s.pendingRecipe then
+        recipes.remember(p,s,graph.name,s.pendingRecipe)
+        s.pendingRecipe=nil
+    end
+    recipes.apply(p,s,graph.name)
+    p.drivers,p.driverGraph=nil,nil
+    p.grants=s.chosen or (p.dir==s.dir and p.preset==s.name and p.settings and (s.hash==p.settings.hash or p.direct) and p.grants or nil)
     p.variant,p.compiler=s.variant,s.compiler
     p.settings,p.environment=s,config.environment()
     p.dir,p.tree,p.cache,p.attached=s.dir,s.tree,cache,nil
@@ -703,6 +730,24 @@ local function activate(p,op,s,cache,result,graph,available,inputs,removed)
         op.cancelled="Selected target unavailable. Select a build target."
     end
     op.preset,op.target=p.preset,target
+end
+
+local function bind_drivers(p,graph,refresh,update,once)
+    if not p.ready or not p.last_discovery then return end
+    p.driverGraph=graph
+    local function active() return projects[p.root]==p and status_tabs[vim.api.nvim_get_current_tabpage()]==p end
+    local ok,s=pcall(function()
+        return driver_identity.bind(p,graph,active,refresh,update,once)
+    end)
+    if ok and update then update(s) end
+    if not ok then p.driverIssue="Optional driver details unavailable" end
+end
+
+function M.refresh_compiler(snapshot,once)
+    local p=cached()
+    if not p or not p.ready or not p.driverGraph or p.busy then return end
+    if snapshot and p.drivers~=snapshot then return end
+    if pcall(revalidate,p) then bind_drivers(p,p.driverGraph,true,nil,once) end
 end
 
 local function matches_generator(s,cache)
@@ -720,12 +765,16 @@ local function configure(p,preset,callback,done,removed,choice)
         done=function(status,why)
             if why then
                 notify(why,vim.log.levels.ERROR)
-                if status~="cancelled" and execution.valid(op) then
+                if not op.attempt and status~="cancelled" and execution.valid(op) then
                     output_dock.failure(op,"Configuring",why,op.output)
                 end
             end
         end
     end
+    local log=require("core.configure_output")
+    local fresh=require("core.project.fresh")
+    local tool=fresh.tool()
+    op.attempt=nil
     local switched=p.preset~=preset
     local old=p.ready
     p.refresh=nil
@@ -768,6 +817,9 @@ local function configure(p,preset,callback,done,removed,choice)
         end
         if not s.tree or s.variant or s.new then compilers.check(p.root,s,existing) end
         if op.creation then require("core.project.baseline").recheck(op.creation) end
+        if op.fresh then
+            assert(vim.deep_equal(op.fresh,fresh.plan(p,projects)),"Reset scope changed. Review again.")
+        end
         environment=config.environment()
         for _,q in ipairs({"codemodel-v2","cmakeFiles-v1","cache-v2","toolchains-v1"}) do request_query(s.dir,q) end
         selected=s.selected or (not switched and p.configuration or nil)
@@ -779,15 +831,31 @@ local function configure(p,preset,callback,done,removed,choice)
             local live=config.cache(p.root,s.dir)
             assert(not existing and not live or existing and live and existing.digest==live.digest,
                 "Build cache changed before configure. Reopen F4.")
-            return compilers.args(p.root,s,existing)
+            return compilers.args(p.root,s,not op.fresh and existing)
         end
-        if s.tree then return vim.list_extend({"cmake","-S",p.root,"-B",s.dir},s.args or {}) end
+        if s.tree then return vim.list_extend({"cmake","-S",p.root,"-B",s.dir},op.fresh and p.direct or s.args or {}) end
         return {"cmake","--preset",preset}
     end)
     if not ok then
         result_state(op,"rejected",args)
         return outcome(done,"rejected",tostring(args))
     end
+    if op.fresh then
+        local stable,current=pcall(fresh.plan,p,projects)
+        if not stable or not vim.deep_equal(op.fresh,current) then return outcome(done,"rejected","Reset scope changed. Review again.") end
+        table.insert(args,2,"--fresh")
+        p.drivers,p.index_digest,p.database_digest=nil,nil,nil
+        for _,client in ipairs(vim.lsp.get_clients({name="clangd"})) do
+            if client.root_dir==p.root and client.stop then
+                p.pausedLsp={config=client.config,buffers={}}
+                for buf in pairs(client.attached_buffers or {}) do
+                    p.pausedLsp.buffers[buf]=vim.api.nvim_buf_get_name(buf)
+                end
+                pcall(client.stop,client)
+            end
+        end
+    end
+    if p.drivers and p.drivers.restored then p.drivers=nil end
     p.ready=false
     p.verification=nil
     local function complete(status,reason)
@@ -804,6 +872,12 @@ local function configure(p,preset,callback,done,removed,choice)
                     ownership.rebind(c,switched,function() return execution.valid(op) end)
                 end
             end
+        end
+        local a=op.attempt
+        if a then
+            if status=="completed" then a.generator,a.configuration=p.last_discovery.generator.name,p.configuration end
+            log.finish(a,status,reason)
+            if status=="failed" then reason=tostring(reason).."  View Output: :CMakeConfigureOutput" end
         end
         if status~="completed" then result_state(op,status,reason) end
         if not done and status=="failed" and p.verification and execution.valid(op) then
@@ -853,12 +927,24 @@ local function configure(p,preset,callback,done,removed,choice)
             assert(execution.valid(op),"Workspace changed")
             assert(inputs.rootIdentity==prior.inputs.rootIdentity and inputs.buildIdentity==prior.inputs.buildIdentity,
                 "Project or build directory changed during configuration")
+            p.cmakeTool=tool
+            p.direct=s.new and vim.deepcopy(s.args or {}) or not switched and p.direct or nil
             activate(p,op,s,cache,result,graph,available,inputs,removed)
             persist(p,result,inputs,prior,details,op)
+            bind_drivers(p,graph,false,function(snapshot) if op.attempt then op.attempt.drivers=snapshot.details end end)
             for _,client in ipairs(vim.lsp.get_clients({name="clangd"})) do
                 if client.root_dir==p.root and client._restart then
                     local restarted=pcall(client._restart,client,client.exit_timeout)
                     if not restarted then notify("Restart clangd to refresh compiler flags.",vim.log.levels.WARN) end
+                end
+            end
+            if p.pausedLsp and p.ready and execution.valid(op) then
+                local old=p.pausedLsp
+                p.pausedLsp=nil
+                for buf,path in pairs(old.buffers) do
+                    if vim.api.nvim_buf_is_loaded(buf) and vim.api.nvim_buf_get_name(buf)==path then
+                        pcall(vim.lsp.start,old.config,{bufnr=buf})
+                    end
                 end
             end
             if callback and execution.valid(op) then callback(p) end
@@ -877,7 +963,7 @@ local function configure(p,preset,callback,done,removed,choice)
         end)
     end,true,function(status,why)
         if not choosing or status~="completed" then complete(status,why) end
-    end)
+    end,s)
 end
 
 local function begin(action, disk_only, only, selecting)
@@ -921,7 +1007,7 @@ local function select_preset(p,callback,compiler)
             op.saved_files=saved
         end
         if s.attach then return M.attach(p,s,callback) end
-        if p.ready and p.multi and s.dir==p.dir and s.name==p.preset and p.settings.hash==s.hash and pcall(revalidate,p) then
+        if not s.pendingRecipe and p.ready and p.multi and s.dir==p.dir and s.name==p.preset and p.settings.hash==s.hash and pcall(revalidate,p) then
             return M.choose_configuration(callback)
         end
         configure(p,s.name,callback,nil,nil,s)
@@ -943,6 +1029,7 @@ function M.choose_configuration(callback)
             local inputs,details=observe_inputs(ctx,p.last_discovery,prior)
             activate(p,op,p.settings,p.cache,p.last_discovery,graph,available,inputs)
             persist(p,p.last_discovery,inputs,prior,details,op)
+            bind_drivers(p,graph)
             if callback then callback(p) end
         end)
         if not ok then notify(err,vim.log.levels.ERROR) end
@@ -961,6 +1048,7 @@ function M.attach(p,s,callback)
         local ok,now=pcall(config.cache,p.root,s.dir)
         if not ok or not now or now.digest~=cache.digest then return notify("Build cache changed. Select the directory again.") end
         if not cfg and cache.CMAKE_CONFIGURATION_TYPES then return end
+        p.drivers,p.driverGraph,p.grants,p.direct,p.last_configure=nil,nil,nil,nil,nil
         p.variant,p.compiler=nil,nil
         p.preset,p.dir,p.tree,p.settings=s.name,s.dir,true,s
         p.target,p.launch,p.available="all",nil,{}
@@ -1025,9 +1113,39 @@ local function with_ready(callback,action,only,kind,restart,preset)
     return saves.prepare(op,kind,restart,ready)
 end
 
-function M.select_preset()
+function M.select_preset(initial)
     local p=begin("Select CMake preset",true,nil,true)
-    if p then return select_preset(p,nil,true) end
+    if p then return select_preset(p,nil,type(initial)=="string" and initial or true) end
+end
+
+function M.configure_output()
+    local p=project(true)
+    if not p then return notify("Open a CMake project first.") end
+    local log=require("core.configure_output")
+    local latest=log.find(p.root,p.last_configure)
+    log.open(p,false,nil,(not p.ready or latest and not latest.final) and latest or nil)
+end
+
+function M.reconfigure_fresh(parent,leave)
+    local p=project(true)
+    local fresh=require("core.project.fresh")
+    if parent and parent~=p then return notify("Project changed. Reopen F4.") end
+    local ok,plan=pcall(fresh.plan,p,projects)
+    if not ok then
+        local why=tostring(plan):gsub("^.-%.lua:%d+: ","")
+        return require("core.project.preset_pages").lines("Fresh Unavailable",{why})
+    end
+    local epoch,operation=p.review_epoch,p.operation
+    fresh.ask(p,plan,function()
+        local valid,live=pcall(fresh.plan,p,projects)
+        if not valid or not vim.deep_equal(plan,live) or p~=project(true) or epoch~=p.review_epoch
+            or operation~=p.operation then return notify("Project changed. Review Fresh again.",vim.log.levels.WARN) end
+        if leave and not leave() then return end
+        local op,err=execution.begin(p,"Reconfigure Fresh",true,nil,true)
+        if not op then return notify(err,vim.log.levels.WARN) end
+        op.fresh=plan
+        configure(p,p.preset)
+    end)
 end
 
 function M.configure()
@@ -1093,6 +1211,7 @@ function M.select_target()
 end
 
 local function build_args(p,target)
+    target=recipes.targets(p,target)
     local b=p.settings.buildPreset
     local args=b and {"cmake","--build","--preset",b} or {"cmake","--build",build_dir(p)}
     if p.multi then vim.list_extend(args,{"--config",p.configuration}) end
@@ -1112,7 +1231,16 @@ local function build(p, callback, target)
 
     saves.before_build(op)
     op.build_target=target or p.target
-    execute(p,build_args(p,op.build_target),function()
+    local ok,args=pcall(build_args,p,op.build_target)
+    if not ok then
+        p.activity="Check build preset"
+        p.last_issue=tostring(args)
+        redraw()
+        return notify(p.last_issue,vim.log.levels.WARN)
+    end
+    op.effective_target=recipes.scope(p.settings,p.configuration,op.build_target)
+    op.build_recipe=p.settings.buildPreset
+    execute(p,args,function()
         if not p.attached then revalidate(p)
         else assert(config.cache(p.root,p.dir).digest==p.cache.digest,"Cache changed. Reattach the tree.") end
         if op.save_warning then notify(op.save_warning,vim.log.levels.WARN)
@@ -1784,12 +1912,17 @@ function M.presentation()
     local p=cached()
     if not p then return end
     local cache=p.cache or {}
+    local drivers=driver_identity.visible(p)
+    local driver=drivers and (drivers.C and drivers.CXX and drivers[drivers.files[vim.api.nvim_buf_get_name(0)]] or drivers.main)
     return {root=p.root,identity=p.identity,name=p.name,epoch=p.review_epoch,
         preset=p.preset,tree=p.tree,dir=p.dir,target=p.target,launch=p.launch,
+        effectiveTarget=p.busy and p.operation and p.operation.effective_target or recipes.scope(p.settings,p.configuration,p.target),
+        buildRecipe=p.settings and p.settings.buildPreset,
         configuration=p.configuration,ready=p.ready,busy=p.busy,activity=activity(p),
-        compiler=p.ready and p.compiler or nil,
-        path=p.ready and (cache.CMAKE_CXX_COMPILER or cache.CMAKE_C_COMPILER) or nil,
-        generator=p.ready and (cache.CMAKE_GENERATOR or p.settings and p.settings.generator) or nil,
+        compiler=driver and driver.label or p.ready and p.compiler or nil,
+        driver=driver or nil,details=drivers and drivers.details or nil,
+        path=driver and driver.path or p.ready and (cache.CMAKE_CXX_COMPILER or cache.CMAKE_C_COMPILER) or nil,
+        generator=drivers and drivers.generator or p.ready and (cache.CMAKE_GENERATOR or p.settings and p.settings.generator) or nil,
         issue=p.last_issue or p.verification and p.verification.message or p.preference_error,
         action=p.last_action,generation=p.last_discovery and p.last_discovery.index and p.last_discovery.index.name}
 end
@@ -1819,7 +1952,8 @@ end
 local function status_text(p)
     if not p then return "" end
     local state=activity(p)
-    local compiler=p.ready and p.compiler and (" | "..p.compiler) or ""
+    local visible=driver_identity.visible(p)
+    local compiler=visible and (" | "..visible.main.label) or p.ready and p.compiler and (" | "..p.compiler) or ""
     local cfg=(p.multi or compiler~="") and p.configuration and p.configuration~="" and (" | "..p.configuration) or ""
     local label=p.name..(vim.g.cpp_ascii and " | " or "  •  ")..(p.preset or "F4 Configure")..compiler..cfg.."  |  Target: "..p.target
     return bar_escape(label.."  "..(state or (p.ready and "Ready" or "")))
@@ -1886,7 +2020,7 @@ function M.format_check()
 end
 
 -- Select a preset and optionally build and run
-function M.use_preset(preset, run_after, on_ready, done, expected_root, creation)
+function M.use_preset(preset, run_after, on_ready, done, expected_root, creation, choice)
     local p = project(true)
     if not p or (expected_root and p.root ~= expected_root) then
         return outcome(done, "rejected", "No matching active project")
@@ -1916,7 +2050,7 @@ function M.use_preset(preset, run_after, on_ready, done, expected_root, creation
         end
         return outcome(done, "completed")
     end
-    return configure(p, preset, ready, done)
+    return configure(p, preset, ready, done,nil,choice)
 end
 
 function M.asan()
@@ -2058,9 +2192,13 @@ local function transition(root,preset,action)
             request_query(dir,"codemodel-v2")
             request_query(dir,"cmakeFiles-v1")
             assert(execution.valid(op),"Workspace changed before probe")
-            local r=vim.system({"cmake","--preset",preset,"-B",dir,"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"},
-                {cwd=root,text=true}):wait(120000)
-            assert(r.code==0,"Temporary configure failed: "..(r.stderr or "").."\n"..(r.stdout or ""))
+            local log=require("core.configure_output")
+            local args={"cmake","--preset",preset,"-B",dir,"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"}
+            local attempt=log.start(op,{dir=dir,name=preset},args,false,true)
+            local r=vim.system(args,{cwd=root,text=true,stdout=log.reader(attempt,"out"),
+                stderr=log.reader(attempt,"err")}):wait(120000)
+            local text=log.exit(attempt,r)
+            assert(r.code==0,"Temporary configure failed: "..text)
             assert(execution.valid(op) and id==execution.identity(dir),"Expired probe")
             local result,issue=discovery.read(ctx,{
                 context=ctx,operation=op,current=p.operation,before=false,success=true})
@@ -2068,6 +2206,9 @@ local function transition(root,preset,action)
             check(result)
             assert(discovery.verify(ctx,result),"Probe evidence changed")
         end)
+        if op.attempt and op.attempt.temporary then
+            require("core.configure_output").finish(op.attempt,ok and "completed" or "failed",err)
+        end
         p.busy,p.activity=false,nil
         redraw()
         assert(id and uv.fs_realpath(dir)==dir and execution.identity(dir)==id
@@ -2242,8 +2383,70 @@ function M.integration(root,s,ready,done,before,inline_diagnostics)
     return configure(p,s.name,ready,done,nil,s)
 end
 
+-- This view carries the same project and epoch used by execution.begin.
+-- Opening a manager is read-only. It must not preempt a running operation.
+function M.preset_context()
+    local p=assert(project(true),"Open a CMake project first")
+    local tab,epoch,sel,target,records=vim.api.nvim_get_current_tabpage(),p.review_epoch,p.preset,p.target,p.recipes
+    local function valid()
+        return tab==vim.api.nvim_get_current_tabpage() and execution.root()==p.root and projects[p.root]==p
+            and p.identity==execution.identity(p.root) and p.review_epoch==epoch and p.preset==sel
+            and p.target==target and records==p.recipes and not p.busy and M.can_switch_project()
+    end
+    local function revoke(message)
+        ownership.stale(p.root)
+        p.ready,p.refresh,p.activity,p.drivers=false,nil,nil,nil
+        p.verification={code="preset",message=message}
+        p.last_issue=message
+        redraw()
+    end
+    local function saved(t,g)
+        p.review_epoch=(p.review_epoch or 0)+1
+        if not g or t.impact or not p.ready or p.variant then
+            if p.preset then revoke("Preset changes require verification in F4.") end
+            return
+        end
+        -- Preserve the running graph only for an unrelated, unreported input.
+        -- Never advance the approved snapshot, ownership or comparison baseline.
+        local ok=pcall(function()
+            local ctx=discovery_context(p,p.preset)
+            local inputs=assert(changes.capture(ctx,p.last_inputs))
+            local diff=changes.compare(p.last_inputs,inputs)
+            assert(diff.status~="identity_mismatch")
+            for _,item in ipairs(diff.changes) do
+                assert(item.path==t.file and not inputs.files[item.path].reported)
+            end
+            local s=p.settings
+            if not p.tree then
+                assert(s.hash==t.graph.hash and g.entries[p.preset].definition==s.definition)
+                s.hash=g.hash
+            end
+            p.last_inputs=inputs
+            revalidate(p)
+        end)
+        if not ok then revoke("Check the current configuration in F4.") end
+    end
+    local function choose(g,choice)
+        assert(valid() and p.ready and not p.tree,"Configure the associated preset first.")
+        revalidate(p)
+        local s=assert(g.entries[p.preset])
+        assert(s.hash==p.settings.hash and s.dir==p.dir,"Configure again before choosing recipes.")
+        local old=p.recipes
+        recipes.remember(p,s,p.configuration,choice)
+        local ok,err=pcall(config.save,p)
+        if not ok then p.recipes=old error(err,0) end
+        recipes.apply(p,p.settings,p.configuration)
+        p.review_epoch=(p.review_epoch or 0)+1
+        if p.activity=="Check build preset" then p.activity,p.last_issue=nil,nil end
+        redraw()
+    end
+    return {project=p,valid=valid,saved=saved,choose=choose}
+end
+
 function M.setup()
     vim.api.nvim_create_user_command("CMakeConfigure",M.configure,{force=true})
+    vim.api.nvim_create_user_command("CMakeConfigureOutput",M.configure_output,{force=true})
+    vim.api.nvim_create_user_command("CMakeReconfigureFresh",function() M.reconfigure_fresh() end,{force=true})
     vim.api.nvim_create_user_command("CMakeConfiguration",function() M.choose_configuration() end,{force=true})
     vim.api.nvim_create_user_command("CMakeBuildDirectory",function()
         local p=begin("Select build directory",true,nil,true)
@@ -2293,6 +2496,11 @@ function M.setup()
         end
     end})
     require("core.status_menu").setup()
+    local function manage() require("core.project.preset_manager").open() end
+    vim.api.nvim_create_user_command("CMakePresetManager",manage,{force=true})
+    if vim.fn.maparg("<leader>jP","n")=="" then
+        vim.keymap.set("n","<leader>jP",manage,{silent=true,desc="CMake Preset Manager (F4 n New, m Manage)"})
+    end
     local function map(key, fn, desc)
         vim.keymap.set("n", key, fn, {
             silent = true,
@@ -2356,7 +2564,7 @@ function M.setup()
     function_key(7, M.build, "Build")
     function_key(8, M.test, "Run tests")
 
-    map("<leader>bp", M.select_preset, "Preset")
+    map("<leader>bp", M.select_preset, "Build Configuration (o Output, r Fresh)")
     map("<leader>bc", M.configure, "Configure")
     map("<leader>bt", M.select_target, "Target")
     map("<leader>bb", M.build, "Build")

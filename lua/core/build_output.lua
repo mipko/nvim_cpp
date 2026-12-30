@@ -120,7 +120,7 @@ function M.start(op,phase)
     local preset=phase=="Configuring" and op.requested or p.preset
     local label=p.tree and vim.fs.basename(p.dir) or preset
     local job={tab=op.tab,op=op,text="",phase=phase,caption=(label or "CMake")..
-        (name~="" and " / "..name or "").."   |   "..(op.build_target or p.target)}
+        (name~="" and " / "..name or "").."   |   "..(op.effective_target or op.build_target or p.target)..(op.build_recipe and " / "..op.build_recipe or "")}
     if #api.nvim_list_uis()>0 then
         local origin=api.nvim_get_current_win()
         local buf=vim.t.cpp_build_output
@@ -167,7 +167,7 @@ function M.failure(op,phase,reason,job)
     local detail=tostring(reason):gsub("^.-%.lua:%d+: ","")
     if not cfg and detail:find("error:") then detail="Compilation failed." end
     if vim.g.cpp_ascii then detail=detail:gsub("•","-") end
-    local details={{"Target       "..(op.build_target or p.target),"IdeLabel"},
+    local details={{"Target       "..(op.effective_target or op.build_target or p.target),"IdeLabel"},
         {(p.tree and "Configuration" or "Preset      ").." "..(cfg and op.requested or p.preset or "")..
             (p.multi and " / "..p.configuration or ""),"IdeLabel"},{""},
         {"!  "..detail,"IdeError"},

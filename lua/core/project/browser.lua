@@ -84,4 +84,100 @@ function M.open(opts)
         end,
         on_submit=function() opts.on_select(path,created==path) end,on_cancel=opts.on_cancel})
 end
+-- Read-only selection. Keep lexical spellings (including compiler symlinks).
+-- Directory enumeration is separate from drawing, and only visible rows are statted.
+function M.choose(root,value,kind,accept,complete)
+    local U=require("core.project.preset_pages")
+    local S=require("core.project.surface")
+    local directory=kind=="directory"
+    local filter,hidden,dir,entries,index,problem="",false,nil,{},1
+    local function classify(path)
+        local st=uv.fs_stat(path)
+        if st and st.type=="directory" then return "Folder" end
+        if not directory and st and st.type=="file" and uv.fs_access(path,kind=="compiler" and "X" or "R") then
+            return kind=="compiler" and "Executable" or "File"
+        end
+        return "Unavailable"
+    end
+    local names={}
+    local function search(s)
+        filter,index,entries,problem=s,1,{".."},nil
+        for _,name in ipairs(names) do
+            if (hidden or name:sub(1,1)~=".") and name:lower():find(s:lower(),1,true) then
+                entries[#entries+1]=name
+            end
+        end
+        if #entries>1 and s~="" then index=2 end
+    end
+    local function load(path,s)
+        local scan=uv.fs_access(path,"RX") and uv.fs_scandir(path)
+        if not scan then problem="Cannot read this directory. Check permissions." return end
+        dir,names=path,{}
+        while true do
+            local name=uv.fs_scandir_next(scan)
+            if not name then break end
+            if not name:find("%c") then names[#names+1]=name end
+        end
+        search(s or "")
+    end
+    local start=value:gsub("^%${sourceDir}",function() return root end)
+    if start=="" or start:find("%$") then start=root end
+    if start:sub(1,1)~="/" then start=fs.joinpath(root,start) end
+    local prefix=complete and not start:match("/$") and fs.basename(start) or ""
+    if complete and prefix~="" or classify(start)~="Folder" then start=fs.dirname(start) end
+    while start~="/" and classify(start)~="Folder" do start=fs.dirname(start) end
+    hidden=prefix:sub(1,1)=="."
+    load(start,prefix)
+    if not dir then load(root) problem="Cannot open the starting folder." end
+    if not dir then return U.lines("Browse",{"Cannot read this folder."}) end
+    local function select(d,use)
+        local name=entries[index]
+        local path=use and dir or name==".." and fs.dirname(dir) or fs.joinpath(dir,name)
+        local typ=classify(path)
+        if typ=="Unavailable" or use and (typ~="Folder" or not uv.fs_access(path,"RX")) then
+            problem="Unavailable. Check the file type and permissions."
+        elseif not use and typ=="Folder" then load(path)
+        else return d:close(function() accept(path) end) end
+        d.render()
+    end
+    local function find(d,c)
+        d.focus="filter" d.render()
+        U.input(d,c or filter,function(s) search(s) d.focus="list" end)
+    end
+    local function toggle(d) hidden=not hidden search(filter) d.render() end
+    local function home(d) load(uv.os_homedir()) d.focus="list" d.render() end
+    U.page(directory and "Choose Directory" or kind=="compiler" and "Choose Compiler" or "Choose File","list",function(d)
+        d:line(S.fit(dir,d.w-4),"IdeAccent")
+        U.field(d,"filter","Filter",filter=="" and "Type to search" or filter,function() find(d) end)
+        d:control("list",function() select(d) end)
+        local count=math.max(2,math.min(12,vim.o.lines-13))
+        local first=math.max(1,math.min(index-math.floor(count/2),#entries-count+1))
+        for i=first,math.min(#entries,first+count-1) do
+            local name=entries[i]
+            local typ=name==".." and "Parent" or classify(fs.joinpath(dir,name))
+            local focus=d.focus=="list" and index==i
+            local hl=focus and "IdeFocus" or typ=="Unavailable" and "IdeMuted" or typ=="Folder" and "IdeAccent" or "IdeField"
+            d:line((index==i and "* " or "  ")..S.fit(name,d.w-20,true).." "..typ,hl,focus)
+            d.rows[#d.rows].id="item"..i
+            if focus then d.rows[#d.rows].focusId="list" end
+            d.actions["item"..i]=function() index=i d.focus="list" select(d) end
+        end
+        d:line(problem or (#entries==1 and "No entries. " or "")..(index.."/"..#entries).."   . Hidden "..(hidden and "on" or "off"),problem and "IdeWarn" or "IdeLabel")
+        d:button("cancel","Cancel",function() d:close() end)
+        d:button("home","Home",function() home(d) end)
+        d:button("hidden","Hidden",function() toggle(d) end)
+        if directory then d:button("use","Use Directory",function() select(d,true) end,"IdePrimary")
+        else d:button("choose","Select",function() select(d) end,"IdePrimary") end
+        d.hint="Up/Down Move  / Filter  Enter Open  Esc Back"
+    end,nil,function(d,bind)
+        function d.type(c) find(d,c) end
+        bind("/","Filter",function() find(d) end)
+        bind(".","Hidden",function() toggle(d) end)
+        bind("<Home>","Home",function() home(d) end)
+        bind("<BS>","Parent",function() load(fs.dirname(dir)) d.focus="list" d.render() end)
+        for k,n in pairs({["<Up>"]=-1,["<Down>"]=1,["<PageUp>"]=-10,["<PageDown>"]=10}) do
+            bind(k,"Move",function() index=math.max(1,math.min(#entries,index+n)) d.focus="list" d.render() end)
+        end
+    end)
+end
 return M

@@ -33,7 +33,7 @@ local function create(p,done,review,back)
             assert(var:match("^[%w_]+[:%w_]*="),"Enter NAME=value pairs separated by commas")
             table.insert(args,"-D"..var)
         end
-        return {name=v.name,label=v.name,new=true,tree=true,dir=dir,args=args,
+        return {name=v.name,label=v.name,new=true,tree=true,dir=dir,args=args,chosen=require("core.project.compiler_identity").selection(v.compiler),
             generator=v.generator~="" and v.generator or nil,compilerPath=v.compiler~="" and v.compiler or nil,
             toolchain=v.toolchain~="" and P.path(p.root,v.toolchain) or nil,
             selected=multi and v.config~="" and v.config or nil}
@@ -75,6 +75,7 @@ function M.paths(p,done,review,reason,leave,back)
     table.insert(choices,{"Create a build configuration","Use CMake directly. Keep existing files."})
     table.insert(choices,{"Browse for an existing build directory"})
     if reason then table.insert(choices,{"View preset errors"}) end
+    if not review and not leave then table.insert(choices,{"Manage Presets..."}) end
     table.insert(choices,{review and "Open without conversion" or "Cancel"})
     local function attach(dir)
         local ok,s=pcall(config.tree,p.root,dir)
@@ -90,6 +91,7 @@ function M.paths(p,done,review,reason,leave,back)
         local c=choices[i][1]
         if c=="Cancel" or leave and not leave() then return end
         if c=="Open without conversion" then if back then back() end return end
+        if c=="Manage Presets..." then return require("core.project.preset_manager").open() end
         if trees[c] then return attach(c) end
         if c:match("^Create") then return create(p,done,review,back) end
         if c:match("^Browse") then return require("core.project.browser").open({start=p.root,readonly=true,on_select=attach,on_cancel=back}) end
@@ -102,7 +104,7 @@ end
 function M.choose(p,done,review,compiler)
     local ok,c=pcall(config.catalog,p.root)
     if compiler and ok and not c.reason then
-        return require("core.project.compiler_dialog").open(p,c,done,function(leave) M.paths(p,done,nil,nil,leave) end)
+        return require("core.project.compiler_dialog").open(p,c,done,function(leave) M.paths(p,done,nil,nil,leave) end,nil,type(compiler)=="string" and compiler or nil)
     end
     if not ok or #c.names==0 then return M.paths(p,done,review,not ok and tostring(c) or c.reason) end
     local delivered=false

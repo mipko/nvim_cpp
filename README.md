@@ -2,7 +2,7 @@
 
 A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DAP. Edit a translation unit, follow a diagnostic, step into a call and inspect generated code in the same terminal. The launcher keeps the IDE separate from your regular Neovim setup.
 
-**v1.2.0-rc.5** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
+**v1.2.0-rc.6** is a release candidate for Linux x86-64 with glibc. Use the [tested environments](#tested-environments) to check your toolchain before installation.
 
 ![SignalLab in the installed IDE with Project Structure, clangd inlay hints and the active CMake preset](docs/screenshots/development.png)
 
@@ -10,19 +10,23 @@ A C++ development environment built around Neovim, CMake, Clang/LLVM and LLDB-DA
 
 Use **Space j p** or **`:ProjectStatus`** to inspect project, configuration, target and build activity. See the [review controls](docs/WORKSTATION.md#project-status-and-managed-target-review) before applying a managed extension.
 
+Open the [CMake Preset Manager](docs/WORKSTATION.md#cmake-preset-manager) with **Space j P**. In **F4** use **n** to create a preset, **b** for build and test choices, **o** for Configure Output and **r** to review a fresh configuration. Press **?** to inspect driver evidence and CMake identification.
+
 ## Quick start
 
 Place all five [release candidate](https://github.com/mipko/nvim_cpp/releases) assets into an empty directory. Check their origin before running the installer. SHA-256 checks detect changed bytes. The release is unsigned.
 
 ```bash
 sha256sum -c SHA256SUMS
-file=nvim-cpp-ide-1.2.0-rc.5-linux-x86_64.run
+file=nvim-cpp-ide-1.2.0-rc.6-linux-x86_64.run
 bash "$file" --check
 bash "$file" --plan
 bash "$file" --no-sudo
 bash "$file" --doctor
 "$HOME/.local/bin/nvim-cpp" /path/to/project
 ```
+
+For desktop copy, run the installer from your graphical session. Review `--install-system-deps --plan` and use `--install-system-deps` to approve missing system tools, including wl-clipboard on Wayland or xclip on X11 (an existing xsel also works). The default user-only installation reports missing tools and keeps the internal register available. Headless, offline and no-sudo installations do not require graphical clipboard packages. See [desktop setup](docs/INSTALL.md#desktop-clipboard). If paste fails, run `--doctor` in that session and `:checkhealth vim.provider` in the IDE. Terminal OSC 52 needs terminal and provider support. A sent request does not guarantee desktop paste.
 
 Choose **Add to PATH** for Fish, Bash or Zsh, then open a new terminal and run `nvim-cpp`. **Skip** keeps the full path shown above. See [PATH setup](docs/INSTALL.md#launch-from-any-directory) for automation.
 
@@ -110,7 +114,7 @@ Screens are captures of installed candidate builds using disposable projects. Th
 
 ## Tested environments
 
-The table records an earlier installer validation campaign. It does not establish rc.5 acceptance on every distribution. Every row covered user-local installation, upgrade, startup, compiler and CTest smoke tests and LLDB-DAP initialization. The native host used a cold online install. Guest systems started with earlier cold installations and upgraded offline to the validated candidate. System tools were provisioned separately. The table distinguishes live debugging from adapter capability checks.
+The table records an earlier installer validation campaign. It does not establish rc.6 acceptance on every distribution. Every row covered user-local installation, upgrade, startup, compiler and CTest smoke tests and LLDB-DAP initialization. The native host used a cold online install. Guest systems started with earlier cold installations and upgraded offline to the validated candidate. System tools were provisioned separately. The table distinguishes live debugging from adapter capability checks.
 
 | Distribution | Environment | Clang | Live debug | DAP memory reads advertised |
 | --- | --- | --- | --- | --- |
@@ -123,7 +127,7 @@ The table records an earlier installer validation campaign. It does not establis
 | openSUSE Leap 16.0 | KVM | 21.1.8 | Unverified | Yes |
 | openSUSE Tumbleweed 20261216 | KVM | 23.1.7 | Unverified | Yes |
 
-The earlier campaign covered 285 regression groups and 32 installer checks. The rc.5 terminal checks use pseudoterminals, with no physical VT test. Privileged package provisioning was tested for planning and refusal only. Chroots do not establish boot or desktop integration. Memory Inspector is unavailable with the tested Debian and Mint adapters. LLDB Python support was incomplete on Leap. Host policy may restrict debugging or profiling. Other distributions, architectures and musl are outside this matrix.
+The earlier campaign covered 285 regression groups and 32 installer checks. The rc.6 terminal checks use pseudoterminals, with no physical VT test. Privileged package provisioning was tested for planning and refusal only. Chroots do not establish boot or desktop integration. Memory Inspector is unavailable with the tested Debian and Mint adapters. LLDB Python support was incomplete on Leap. Host policy may restrict debugging or profiling. Other distributions, architectures and musl are outside this matrix.
 
 ## Maintenance
 

@@ -19,7 +19,7 @@ opt.smartindent = true
 -- Editing
 opt.wrap = false
 opt.mouse = "a"
-opt.clipboard = "unnamedplus"
+-- Preserve Neovim/user clipboard policy. IDE actions copy explicitly.
 opt.confirm = true
 opt.undofile = true
 opt.swapfile = false

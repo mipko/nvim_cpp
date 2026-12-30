@@ -90,7 +90,7 @@ function M.layout(n,x,p,ascii)
         if p.tree or preset:sub(1,1)=="/" then
             preset="Tree: "..vim.fn.strtrans((p.dir or preset):match("([^/]+)/?$") or "existing")
         end
-        local target=vim.fn.strtrans(p.ready and p.target or "-")
+        local target=vim.fn.strtrans(p.ready and (p.effectiveTarget or p.target) or "-")
         local words={project,preset,target}
         local cursor=" "..x.cursor.." "
         if not tiny and n>=width(cursor)+16 then take("cursor",cursor) end
@@ -99,6 +99,10 @@ function M.layout(n,x,p,ascii)
         local pad=wide and " " or ""
         local room=n-3-6*#pad-reserve
         local verbose={"CMake "..project,preset,"Target: "..target}
+        if wide and p.ready and p.buildRecipe then
+            local recipe=" / "..vim.fn.strtrans(p.buildRecipe)
+            if width(table.concat(verbose)..recipe)<=room then verbose[3]=verbose[3]..recipe end
+        end
         if wide and width(table.concat(verbose))<=room then words=verbose end
         if not tiny and compact(words,room,ascii) then
             for i,k in ipairs({"project","config","target"}) do
@@ -109,9 +113,14 @@ function M.layout(n,x,p,ascii)
             take("hub",fit(ascii and "Project..." or "Project…",n-1,ascii))
             if out.hub then take("hubEnd",sep) end
         end
-        if wide and not out.hub and p.ready and p.compiler then
-            local detail=" "..vim.fn.strtrans(p.compiler..(p.configuration and p.configuration~="" and " / "..p.configuration or "")).." "
-            if width(detail)+1+reserve<=n then take("detail",detail) take("detailEnd",sep) end
+        if wide and not out.hub and p.compiler then
+            local suffix=p.configuration and p.configuration~="" and " / "..p.configuration or ""
+            for i=1,3 do
+                local text=i==1 and p.compiler or p.driver and (i==2 and p.driver.short or p.driver.name)
+                if not text then break end
+                local detail=" "..vim.fn.strtrans(text..suffix).." "
+                if width(detail)+1+reserve<=n then take("detail",detail) take("detailEnd",sep) break end
+            end
         end
     else
         take("cursor"," "..x.cursor.." ")

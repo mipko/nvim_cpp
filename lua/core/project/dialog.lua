@@ -100,6 +100,11 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
     for _,key in ipairs({"<Esc>","<C-c>"}) do map(b,{"n","i"},key,function() finish(false) end) end
     if options then
         modal(b,{"n","i"})
+        if options.path then
+            for _,key in ipairs({"<F2>","<C-Space>","<F3>"}) do
+                map(b,{"n","i"},key,function() finish(true,key=="<F3>" and "browse" or "complete") end)
+            end
+        end
         if options.help then map(b,{"n","i"},"<F1>",function() finish(true,"help") end) end
         map(b,{"n","i"},"<C-q>",function() finish(false) end)
         for key,delta in pairs({["<Tab>"]=1,["<S-Tab>"]=-1,["<C-s>"]=0}) do
@@ -132,18 +137,21 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
     vim.cmd("startinsert!")
 end
 
-local function popup(title,w,h,done,z)
+local function popup(title,w,h,done,z,preset)
     local origin=api.nvim_get_current_win()
     local d={buf=new_buffer()}
     vim.b[d.buf].cpp_help_title=title
     d.win=api.nvim_open_win(d.buf,true,S.geometry(title,w,h,z or 90))
     S.style(d.win)
+    local hidden=preset and vim.w[origin].cpp_dialog and api.nvim_win_get_config(origin).relative~=""
+    if hidden then api.nvim_win_set_config(origin,{hide=true}) end
     local finished=false
     local function finish(value,index)
         if finished then return end
         finished=true
         if api.nvim_get_current_win()~=d.win or not valid_win(origin) then value,index=nil,nil end
         if valid_win(d.editor) then api.nvim_win_close(d.editor,true) end
+        if hidden and valid_win(origin) then api.nvim_win_set_config(origin,{hide=false}) end
         if valid_win(d.win) then api.nvim_win_close(d.win,true) end
         if valid_win(origin) and api.nvim_get_current_tabpage()==api.nvim_win_get_tabpage(origin) then
             api.nvim_set_current_win(origin)
@@ -387,7 +395,7 @@ function M.select(items,opts,done)
     local title=(opts.prompt or "Select"):gsub(":%s*$","")
     local draft=opts.draft
     local height=opts.registration and math.max(17,math.min(26,#items+12)) or draft and math.min(18,math.max(10,2*#items))+10 or math.min(16,#items)+8+(opts.preview and 2 or 0)
-    local d,finish=popup(title,72,height,done)
+    local d,finish=popup(title,72,height,done,nil,draft)
     vim.b[d.buf].cpp_picker=true
     if draft or opts.tree then modal(d.buf,"n") end
     local matches,query,offset,count,stride={},"",0,0,1
@@ -462,7 +470,7 @@ function M.select(items,opts,done)
             rows[#rows+1]={}
             rows[#rows+1]=S.rule(w)
             rows[#rows+1]={{"   Up/Down Move    / Search   Enter Select   Esc Back","IdeLabel"}}
-            rows[#rows+1]={}
+            rows[#rows+1]=opts.manager and {{"   m  Manage Presets...","IdeAccent"}} or {}
         else
             if opts.preview then
                 local a,b="",""
@@ -509,6 +517,7 @@ function M.select(items,opts,done)
                 {t.name,t.kind or t.type,t.path,t.status,not t.enabled and t.reason or nil}) end
         end,{buffer=d.buf,desc="Show full target and location"})
     end
+    if opts.manager then map(d.buf,"n","m",function() finish(nil,"manage") end) end
     map(d.buf,"n","/",search)
     for key,delta in pairs({j=1,k=-1,["<Up>"]=-1,["<Down>"]=1,["<ScrollWheelUp>"]=-1,
         ["<ScrollWheelDown>"]=1,["<Tab>"]=1,["<S-Tab>"]=-1,gg=-#items,G=#items,["<Home>"]=-#items,["<End>"]=#items}) do
@@ -522,6 +531,7 @@ function M.select(items,opts,done)
             local m=vim.fn.getmousepos()
             if m.winid~=d.win then return end
             if m.line==3 then return search() end
+            if opts.manager and m.line==10+stride*count then return finish(nil,"manage") end
             if draft then return click(m) end
             if m.line>4 and m.line<=api.nvim_win_get_height(d.win)-4 and matches[m.line-4+offset] then
                 index=m.line-4+offset

@@ -2,6 +2,8 @@
 
 Normal mode unless stated. **Space** is the leader. Each sequence in the second column starts with Space. Cases are significant. Pause after the group key to see Which-Key. **Space f k** searches mappings.
 
+In **F4**, use **n** for a new preset, **m** for the [manager](WORKSTATION.md#cmake-preset-manager), **b** for build and test choices, **o** for Configure Output, **r** for Fresh and **?** for details. **Ctrl+S** configures in F4 and saves in the preset editor. **Space j P** opens the manager directly.
+
 | Task | After Space |
 |---|---|
 | Editor | **w** save, **q** quit, **o** File Explorer float, **e** diagnostic details |
