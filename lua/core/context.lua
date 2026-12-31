@@ -97,6 +97,26 @@ function M.dispatch(n,buf,win)
     end
 end
 
+-- Non-recursive fallback keeps native Alt behaviour outside a source view.
+local function arrows()
+    if not source() or vim.wo.previewwindow then return end
+    require("core.pane_focus").attach()
+    for key,direction in pairs({["<M-Left>"]=-1,["<M-Right>"]=1}) do
+        for _,mode in ipairs({"n","i"}) do
+            if not next(vim.fn.maparg(key,mode,false,true)) then
+                local desc=(direction==1 and "Next" or "Previous").." Open File"
+                vim.keymap.set(mode,key,function()
+                    local current=vim.fn.mode(1)
+                    local session=require("core.project.session")
+                    if not source() or vim.wo.previewwindow or current~="n" and current:sub(1,1)~="i"
+                        or session.active and not session.allows(session.active.root) then return key end
+                    return ("<Cmd>lua require('core.files').cycle(%d,true)<CR>"):format(direction)
+                end,{buffer=0,expr=true,silent=true,desc=desc})
+            end
+        end
+    end
+end
+
 local function attach_insert()
     if not source() then return end
     for _,action in pairs(function_keys) do
@@ -180,6 +200,24 @@ function M.describe()
         end
         return panel,rows
     elseif panel=="Source Code" then
+        if vim.fn.exists(":NvimCppOpenFiles")==2 then
+            for _,side in ipairs({"Left","Right"}) do
+                local key="<M-"..side..">"
+                local n,i=mapping(key),vim.fn.maparg(key,"i",false,true)
+                local desc=(side=="Left" and "Previous" or "Next").." Open File"
+                if n and n.desc==desc and i.desc==desc then
+                    add("Open documents","Alt+"..side,desc.." (Normal & Insert)")
+                else
+                    local which=n and n.desc==desc and "Insert" or i.desc==desc and "Normal" or "Normal & Insert"
+                    add("Open documents","Alt+"..side,"Other mapping or unavailable in "..which)
+                end
+            end
+            mapped("Open documents","<F2>")
+            mapped("Open documents","<C-S-f>")
+            add("Open documents",":NvimCppOpenFiles","Switch, save or close a file")
+            add("Open documents",":NvimCppAbout","IDE version and GitHub")
+            mapped("Open documents","<leader>jo","Open project · review unsaved files before switching")
+        end
         local editor=source()
         for n=1,12 do
             local action=function_keys[n]
@@ -219,8 +257,24 @@ function M.describe()
         mapped(group,"?","Context help")
     end
     local group="Workspace navigation"
-    if mapping("<C-Left>") and mapping("<C-Right>") and mapping("<C-Up>") and mapping("<C-Down>") then
-        add(group,"Ctrl+Arrows","Move between panels")
+    local panes=require("core.pane_focus")
+    local extra=source() and vim.bo.modifiable and not vim.bo.readonly and "i" or vim.bo.buftype=="terminal" and "t"
+    local both=extra=="i" and "Normal & Insert" or extra=="t" and "Normal & Terminal" or "Normal"
+    local dirs={"Left","Right","Up","Down"}
+    local labels,all={},true
+    for _,dir in ipairs(dirs) do
+        local normal=panes.bound(dir,"n")
+        local second=extra and panes.bound(dir,extra)
+        if normal and (not extra or second) then labels[dir]=both
+        else
+            all=false
+            local available=normal and "Normal only" or second and (extra=="i" and "Insert only" or "Terminal only")
+            labels[dir]=available and available.." (Other mapping)" or "Other mapping or unavailable"
+        end
+    end
+    if all then add(group,"Alt+Shift+Arrows","Focus pane ("..both..")")
+    else
+        for _,dir in ipairs(dirs) do add(group,"Alt+Shift+"..dir,labels[dir]) end
     end
     mapped(group,"<C-q>",vim.t.cpp_dock==api.nvim_get_current_win() and "Project Structure stays pinned" or "Close active panel")
     mapped(group,"<F1>","Context help")
@@ -274,8 +328,10 @@ end
 
 function M.setup()
     M.function_key(1,M.show,"Context help")
-    api.nvim_create_autocmd("InsertEnter",{
-        group=api.nvim_create_augroup("CppSourceKeys",{clear=true}),callback=attach_insert})
+    local group=api.nvim_create_augroup("CppSourceKeys",{clear=true})
+    api.nvim_create_autocmd("InsertEnter",{group=group,callback=attach_insert})
+    api.nvim_create_autocmd("BufEnter",{group=group,callback=arrows})
+    arrows()
     api.nvim_create_autocmd({"FileType","BufWinEnter","WinEnter"},{
         group=api.nvim_create_augroup("CppPanelHelp",{clear=true}),callback=function(e)
             local b=e.buf

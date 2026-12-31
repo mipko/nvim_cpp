@@ -223,17 +223,13 @@ end
 -- Activate imported project
 -- ==========================================
 
-local function activate(root, auto_configure)
-    local source = initial_file(root)
-
-    vim.cmd(
-        "cd " .. vim.fn.fnameescape(root)
-    )
-
-    vim.cmd(
-        "hide edit "
-        .. vim.fn.fnameescape(source)
-    )
+local function activate(root, auto_configure, switched)
+    if not switched then
+        vim.cmd("tcd " .. vim.fn.fnameescape(root))
+        vim.cmd("hide edit " .. vim.fn.fnameescape(initial_file(root)))
+        local session=require("core.project.session")
+        if not session.active then session.begin(root,require("core.execution").identity(root)) end
+    end
 
     local preset = preferred_preset(root)
 
@@ -299,80 +295,58 @@ local function perform(values, opts)
         end
     end
 
-    busy = true
+    local paths, err = tx.check_clone(values.source, values.destination)
+    if not paths then return notify(clean_error(err),vim.log.levels.ERROR) end
+    local identity=require("core.execution").identity(paths.source)
+    local result
+    local function create()
+        assert(identity and identity==require("core.execution").identity(paths.source),"Import source changed.")
+        local extra={}
+        if values.generate_presets and not uv.fs_lstat(fs.joinpath(paths.source,"CMakePresets.json")) then
+            extra["CMakePresets.json"]=generate_presets()
+        end
+        busy=true
+        local ok,imported,why=pcall(tx.clone,paths.source,paths.destination,extra)
+        busy=false
+        if not ok then error(imported,0) end
+        result=assert(imported,why)
+    end
+    local function after(switched)
+        notify(string.format(
+            "Project copied to:\n%s\n"
+                .. "%d files | %.2f MiB | %d excluded entries",
 
-    local ok, result = pcall(function()
-        local paths, err = tx.check_clone(
-            values.source,
-            values.destination
-        )
+            result.root,
+            result.files_copied,
+            result.bytes_copied / (1024 * 1024),
+            result.skipped
+        ))
 
-        assert(paths, err)
-
-        local extra = {}
-
-        local presets_path = fs.joinpath(
-            paths.source,
-            "CMakePresets.json"
-        )
-
-        if values.generate_presets
-            and not uv.fs_lstat(presets_path)
-        then
-            extra["CMakePresets.json"] =
-                generate_presets()
+        if values.git and opts.initialize_git then
+            opts.initialize_git(result.root)
         end
 
-        local imported, import_error =
-            tx.clone(
-                paths.source,
-                paths.destination,
-                extra
+        -- Preserve a successfully imported project
+        -- even if workspace activation fails.
+        local activated, err = pcall(
+            activate,
+            result.root,
+            values.auto_configure,
+            switched
+        )
+
+        if not activated then
+            notify(
+                "Project copied, but activation failed:\n"
+                    .. clean_error(err),
+                vim.log.levels.WARN
             )
-
-        assert(imported, import_error)
-
-        return imported
-    end)
-
-    busy = false
-
-    if not ok then
-        return notify(
-            clean_error(result),
-            vim.log.levels.ERROR
-        )
+        end
     end
-
-    notify(string.format(
-        "Project copied to:\n%s\n"
-            .. "%d files | %.2f MiB | %d excluded entries",
-
-        result.root,
-        result.files_copied,
-        result.bytes_copied / (1024 * 1024),
-        result.skipped
-    ))
-
-    if values.git and opts.initialize_git then
-        opts.initialize_git(result.root)
-    end
-
-    -- Preserve a successfully imported project
-    -- even if workspace activation fails.
-    local activated, err = pcall(
-        activate,
-        result.root,
-        values.auto_configure
-    )
-
-    if not activated then
-        notify(
-            "Project copied, but activation failed:\n"
-                .. clean_error(err),
-            vim.log.levels.WARN
-        )
-    end
+    local ok,why=pcall(require("core.project.switch").request,{
+        root=paths.destination,name=fs.basename(paths.destination),initial=initial_file
+    },create,nil,after)
+    if not ok then notify(clean_error(why),vim.log.levels.ERROR) end
 end
 
 -- ==========================================

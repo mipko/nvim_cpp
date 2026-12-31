@@ -54,6 +54,8 @@ local function fit(text,n,ascii)
     return a..mark..b
 end
 
+M.fit=fit
+
 local function compact(words,room,ascii)
     local budgets={}
     local total=0

@@ -1,12 +1,12 @@
 # Install alongside Neovim on Linux
 
-This release candidate targets Linux x86-64 with glibc. Use Bash and Python 3.9 or newer with TLS and a CA store. Keep the original candidate for maintenance. Verify the provenance of the wrapper **before** executing it. Compare SHA256SUMS with an independently trusted copy. Neither that file nor the embedded checksum authenticates a modified wrapper. This release is unsigned. See [third-party notices](../THIRD_PARTY.md) before redistributing dependencies.
+This stable release targets Linux x86-64 with glibc. Use Bash and Python 3.9 or newer with TLS and a CA store. Keep the original installer for maintenance. Verify the provenance of the wrapper **before** executing it. Compare SHA256SUMS with an independently trusted copy. Neither that file nor the embedded checksum authenticates a modified wrapper. This release is unsigned. See [third-party notices](../THIRD_PARTY.md) before redistributing dependencies.
 
-From the candidate directory in Bash, as an ordinary user, run
+Download the [five stable files](https://github.com/mipko/nvim_cpp/releases/tag/v1.2.0). From the download directory in Bash, as an ordinary user, run
 
 ```bash
 sha256sum -c SHA256SUMS
-file=(nvim-cpp-ide-*-linux-x86_64.run)
+file=nvim-cpp-ide-1.2.0-linux-x86_64.run
 bash "$file" --info
 bash "$file" --check
 bash "$file" --plan
@@ -14,7 +14,13 @@ bash "$file" --no-sudo
 "$HOME/.local/bin/nvim-cpp" /path/to/project
 ```
 
-Use a directory containing just one candidate. The full launcher path also works in fish. No shell edits, global alternatives, perf settings or Git checkout changes are required. A single CMake directory opens its CMakeLists.txt. Files and Neovim options pass through to the editor. Run `bash "$file" --extract-only review` for verified source extraction into a new directory. The matching source tarball contains that same tree. From verified extracted source use `bash install.sh --plan`, then `bash install.sh`. A development checkout installs the tracked HEAD snapshot. See [reproducible packaging](../CONTRIBUTING.md#packaging) for building from Git. The archive includes the tests and license files. It excludes Git history and workstation state.
+Use a directory containing just one release. The full launcher path also works in fish. No shell edits, global alternatives, perf settings or Git checkout changes are required. A single CMake directory opens its CMakeLists.txt. Files and Neovim options pass through to the editor. Run `bash "$file" --extract-only review` for verified source extraction into a new directory. The matching source tarball contains that same tree. From verified extracted source use `bash install.sh --plan`, then `bash install.sh`. A development checkout installs the tracked HEAD snapshot. See [reproducible packaging](../CONTRIBUTING.md#packaging) for building from Git. The archive includes the tests and license files. It excludes Git history and workstation state.
+
+## Upgrade from RC6
+
+To upgrade from RC6, close IDE sessions and back up your settings. Run `bash "$file" --upgrade --plan`, review the paths and dependencies, then run `bash "$file" --upgrade --no-sudo`. Settings and projects stay in place. The previous installation stays in a separate slot. Check `bash "$file" --status`, `bash "$file" --doctor` and `:NvimCppAbout`. To return to a retained RC6 slot, close the IDE and run `bash "$file" --rollback --version 1.2.0-rc.6 --no-sudo`. Rollback leaves system packages and PATH entries in place.
+
+An environment change can require renewed compiler verification. Inspect the selected toolchain in F4 and configure again only after reviewing and trusting the project and its inputs.
 
 ## Launch from any directory
 
@@ -40,7 +46,7 @@ The plan reports paths, available versions, required tools, download names and p
 
 Default mode never invokes sudo. Install missing prerequisites manually or inspect `--install-system-deps --plan` and repeat with `--install-system-deps` for explicit permission to use sudo for the listed native packages. In automation only the combination with `--yes` permits noninteractive elevation. Review repository policy and transaction dependencies first. Use a fully updated Arch-family system. If an update is needed, cancel and complete a normal full update separately. No repository refresh, system upgrade or new signing key is requested. An unsupported provider, incompatible installed version, absent manager or failed package transaction requires manual resolution. OS changes cannot be undone by rollback. Do not run the IDE installer as root.
 
-The support floors below are candidate policy, not a claim that every older tool fails. Prefer the current compatible releases supplied by your distribution. Check the actual executable with `--version` and the active slot with `--doctor`.
+The support floors below are release policy, not a claim that every older tool fails. Prefer the current compatible releases supplied by your distribution. Check the actual executable with `--version` and the active slot with `--doctor`.
 
 | Capability | Minimum or required test | Recommended and evidence |
 |---|---|---|
@@ -62,7 +68,7 @@ Install the distro's Bash, Python 3, coreutils and CA certificates first. All ro
 | Fedora 44 | dnf, git-core gcc-c++ ninja-build clang clang-tools-extra llvm lldb |
 | openSUSE Leap 16.0 and Tumbleweed | zypper, git-core gcc-c++ ninja clang clang-tools llvm lldb |
 
-These are test targets. See the [tested environments](../README.md#tested-environments) for actual coverage. Arch proper, Ubuntu 24.04, other Mint releases and Fedora 45 have no independent coverage here. Unknown distributions use preinstalled dependencies only. Musl, ARM, WSL and other operating systems are outside this candidate. Optional tools include LLVM utilities (opt, llc, llvm-objdump, llvm-symbolizer), compiler-rt sanitizers, GoogleTest, Google Benchmark, pkg-config, make, ripgrep, fd or fdfind, fzf, Tree-sitter CLI, perf and Nerd Fonts. Check project-specific CMake dependencies and library linkage separately. The OS can restrict perf and debugging. An executable on PATH is no guarantee of access.
+These are test targets. See the [tested environments](../README.md#tested-environments) for actual coverage. Arch proper, Ubuntu 24.04, other Mint releases and Fedora 45 have no independent coverage here. Unknown distributions use preinstalled dependencies only. Musl, ARM, WSL and other operating systems are outside this release. Optional tools include LLVM utilities (opt, llc, llvm-objdump, llvm-symbolizer), compiler-rt sanitizers, GoogleTest, Google Benchmark, pkg-config, make, ripgrep, fd or fdfind, fzf, Tree-sitter CLI, perf and Nerd Fonts. Check project-specific CMake dependencies and library linkage separately. The OS can restrict perf and debugging. An executable on PATH is no guarantee of access.
 
 ### Desktop clipboard
 
@@ -91,7 +97,7 @@ Close active IDE sessions first. Use the same HOME and XDG environment. Keep an 
 |---|---|
 | --status | Inspect active version, backups, paths, versions and hashes. |
 | --doctor | Also verify startup, native plugins, DAP initialization and both compiler probes in temporary directories. |
-| --upgrade | Use a newer candidate. Entire prior version including local edits remains in its own slot. Review the listed changes and manually port desired edits. |
+| --upgrade | Install a newer release. Entire prior version including local edits remains in its own slot. Review the listed changes and manually port desired edits. |
 | --repair | Restage the same revision. Keep prior slot. Modified launchers, links and unknown receipts require manual inspection. |
 | --rollback | Verify and smoke-test the previous slot. Add --version VERSION for a particular backup. Edited backups cannot activate without verification. |
 | --recover | After interruption, restore the activation recorded in the committed receipt when the pending journal and paths match. Preserve unexpected files for manual review. |

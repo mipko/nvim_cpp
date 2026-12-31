@@ -25,7 +25,7 @@ end
 -- Workspace validation
 -- ==========================================
 
-local function workspace_ready()
+local function workspace_ready(wizard)
     if creating then
         return false, "Project creation is in progress."
     end
@@ -45,7 +45,8 @@ local function workspace_ready()
         return false, "Performance analysis is running."
     end
 
-    -- Do not silently save or discard user edits.
+    if wizard and (require("core.project.session").active or require("core.execution").root()) then return true end
+    -- With no project preserve the original independent-document guard.
     for _, buf in ipairs(api.nvim_list_bufs()) do
         if api.nvim_buf_is_loaded(buf)
             and vim.bo[buf].buftype == ""
@@ -114,18 +115,17 @@ end
 -- Activate the new workspace
 -- ==========================================
 
-local function activate_project(root, project, files)
+local function activate_project(root, project, files, switched)
     local source = fs.joinpath(root, "main.cpp")
     local tab=api.nvim_get_current_tabpage()
     vim.t.cpp_creating=root
 
-    vim.cmd(
-        "cd " .. vim.fn.fnameescape(root)
-    )
-
-    vim.cmd(
-        "hide edit " .. vim.fn.fnameescape(source)
-    )
+    if not switched then
+        vim.cmd("tcd " .. vim.fn.fnameescape(root))
+        vim.cmd("hide edit " .. vim.fn.fnameescape(source))
+        local session=require("core.project.session")
+        if not session.active then session.begin(root,require("core.execution").identity(root)) end
+    end
 
     local cmake = require("core.cmake")
 
@@ -180,7 +180,7 @@ end
 -- ==========================================
 
 local function create_project(values)
-    local allowed, reason = workspace_ready()
+    local allowed, reason = workspace_ready(true)
 
     if not allowed then
         return notify(
@@ -189,58 +189,28 @@ local function create_project(values)
         )
     end
 
-    creating = true
-
     local ok, err = pcall(function()
         local project = model.new(values)
-
-        local files, directories =
-            generator.plan(project)
-
-        local result, create_error =
-            tx.create(
-                values.location,
-                files,
-                directories
-            )
-
-        if not result then
-            error(create_error, 0)
+        local files, directories = generator.plan(project)
+        local root=assert(tx.check_destination(values.location))
+        local function create()
+            creating=true
+            local success,result,why=pcall(tx.create,root,files,directories)
+            creating=false
+            if not success then error(result,0) end
+            assert(result,why)
         end
-
-        if values.git then
-            initialize_git(result.root)
+        local function after(switched)
+            if values.git then initialize_git(root) end
+            local activated,why=pcall(activate_project,root,project,files,switched)
+            if not activated then
+                vim.t.cpp_creating=nil
+                notify("Project preserved at "..root..". Activation failed: "..tostring(why),vim.log.levels.WARN)
+            end
         end
-
-        -- Files have now been created successfully.
-        -- Do not remove them if activation fails.
-        local activated, activation_error =
-            pcall(
-                activate_project,
-                result.root,
-                project, files
-            )
-
-        if not activated then
-            vim.t.cpp_creating=nil
-            notify(
-                "Project created at:\n"
-                .. result.root
-                .. "\nActivation failed:\n"
-                .. tostring(activation_error),
-                vim.log.levels.WARN
-            )
-        end
+        require("core.project.switch").request({root=root,name=project.name},create,nil,after)
     end)
-
-    creating = false
-
-    if not ok then
-        notify(
-            clean_error(err),
-            vim.log.levels.ERROR
-        )
-    end
+    if not ok then notify(clean_error(err),vim.log.levels.ERROR) end
 end
 
 -- ==========================================
@@ -393,7 +363,7 @@ function M.demo()
 end
 
 function M.new()
-    local allowed, reason = workspace_ready()
+    local allowed, reason = workspace_ready(true)
 
     if not allowed then
         return notify(
@@ -550,7 +520,7 @@ end
 -- ==========================================
 
 function M.import_entire()
-    local allowed, reason = workspace_ready()
+    local allowed, reason = workspace_ready(true)
 
     if not allowed then
         return notify(
@@ -562,7 +532,7 @@ function M.import_entire()
     require("core.project.whole_project").open({
         source = default_location(),
 
-        guard = workspace_ready,
+        guard = function() return workspace_ready(true) end,
 
         initialize_git = initialize_git,
     })

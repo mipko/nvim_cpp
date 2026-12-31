@@ -10,7 +10,7 @@ local function remember(p)
 end
 local function cached()
     local p=status_tabs[vim.api.nvim_get_current_tabpage()]
-    if p and projects[p.root]==p and not vim.b.cpp_outside_project
+    if p and projects[p.root]==p and require("core.project.session").allows(p.root) and not vim.b.cpp_outside_project
         and (not vim.b.cpp_source_root or vim.b.cpp_source_root==p.root) then return p end
 end
 local execution = require("core.execution")
@@ -2094,6 +2094,19 @@ end
 -- ==========================================
 -- Workspace switching guard
 -- ==========================================
+
+function M.detach_workspace(root)
+    local p=projects[root]
+    if p then
+        if p.qf and p.qf.id==vim.fn.getqflist({id=0}).id then vim.fn.setqflist({}," ",{title="",items={}}) end
+        p.qf,p.output=nil,nil
+        for tab,value in pairs(status_tabs) do if value==p then status_tabs[tab]=nil end end
+    end
+    if runtime.run and runtime.run.root==root and not runtime_running() then
+        if runtime_valid() then vim.api.nvim_buf_delete(runtime.buf,{}) end
+        runtime={counter=runtime.counter}
+    end
+end
 
 function M.navigation_ready()
     for _,p in pairs(projects) do

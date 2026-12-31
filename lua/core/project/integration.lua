@@ -229,14 +229,18 @@ function M.enter(root)
     local tab=api.nvim_get_current_tabpage()
     local token=root..":"..id
     if vim.t.cpp_assessed==token or vim.t.cpp_pending==token then return end
+    local session=require("core.project.session")
+    local epoch=session.active
     vim.t.cpp_pending=token
     vim.schedule(function()
-        if not api.nvim_tabpage_is_valid(tab) or vim.t[tab].cpp_pending~=token then return end
+        if session.active~=epoch or not api.nvim_tabpage_is_valid(tab) or vim.t[tab].cpp_pending~=token then return end
         vim.t[tab].cpp_pending=nil
         if tab~=api.nvim_get_current_tabpage() or root~=E.root() or id~=E.identity(root) or vim.bo.buftype~="" then return end
         vim.t.cpp_assessed=token
-        local ok,err=pcall(require("core.workspace").pin,root)
-        if not ok then warn(err) end
+        if vim.t.cpp_dock_root~=root or not vim.t.cpp_dock or not api.nvim_win_is_valid(vim.t.cpp_dock) then
+            local ok,err=pcall(require("core.workspace").pin,root)
+            if not ok then warn(err) end
+        end
         if root==E.root() and vim.t.cpp_creating~=root then M.open(true) end
     end)
 end

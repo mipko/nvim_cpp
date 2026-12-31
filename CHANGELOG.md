@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.0 — stable
+
+- Switch projects with explicit review of unsaved files. The previous workspace closes after a successful switch.
+- Open Files and the clickable document bar show modified files, duplicate names and overflow. About reports the installed build.
+- Cycle documents with Alt+Left/Right and move between panes with Alt+Shift+Arrows. Resume Insert in an unchanged source view. Ctrl+Left/Right remains available for word motion.
+
 ## v1.2.0-rc.6
 
 - Manage personal and shared CMake presets and select build and test recipes in F4.

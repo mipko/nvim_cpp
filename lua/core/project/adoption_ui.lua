@@ -152,12 +152,12 @@ function M.open()
             if tag~=serial then return warn("Stale root selection") end
             local root=uv.fs_realpath(values.root)
             if not root or not uv.fs_lstat(root.."/CMakeLists.txt") then return warn("Select a CMake root") end
-            if uv.cwd()~=root then
-                local ready,err=manager().workspace_ready()
-                if not ready then return warn(err) end
-                vim.cmd.cd(root)
-            end
-            M.review(root,values.preset)
+            require("core.project.navigation").open(root,function()
+                -- This explicit inspection replaces the automatic welcome sheet.
+                vim.t.cpp_pending=nil
+                vim.t.cpp_assessed=root..":"..require("core.execution").identity(root)
+                M.review(root,values.preset)
+            end)
         end})
 end
 

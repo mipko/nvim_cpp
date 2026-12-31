@@ -11,6 +11,7 @@ function M.root(writing)
     -- nvim_buf_call temporarily enters the buffer being written, which
     -- may itself belong to a verified external target.
     if not writing and (vim.b.cpp_outside_project or vim.b.cpp_source_root and vim.b.cpp_source_root~=root) then return end
+    if not require("core.project.session").allows(root) then return end
     local opened=vim.t.cpp_open_root
     if opened and cwd==opened.path and root~=opened.path then return end
     if opened and root==opened.path and M.identity(root)~=opened.identity then return end

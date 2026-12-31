@@ -437,7 +437,15 @@ function M.setup(ui,inspect)
         local function bind(keys,fn,label) D.bind(name,keys,fn,label) end
         bind({"<LeftMouse>"},function()
             local click=vim.fn.getmousepos()
-            if click.winid~=D.win(name) then return end
+            if click.winid~=D.win(name) then
+                -- Only replay a native source header press. The winbar owns
+                -- region lookup and validation, including the debug lock.
+                if click.line==0 and click.winrow==1 and click.winid~=0
+                    and vim.wo[click.winid].winbar:find("@v:lua.CppFileClick@",1,true) then
+                    api.nvim_feedkeys(vim.keycode("<LeftMouse>"),"in",false)
+                end
+                return
+            end
             api.nvim_set_current_win(click.winid)
             local index=panel.positions[click.line]
             if index then move(panel,index) end

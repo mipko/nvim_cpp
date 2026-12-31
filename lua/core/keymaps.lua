@@ -12,8 +12,8 @@ map("n", "<C-k>", "<C-w>k")
 map("n", "<C-l>", "<C-w>l")
 
 -- Buffers
-map("n", "<S-l>", "<cmd>bnext<cr>")
-map("n", "<S-h>", "<cmd>bprevious<cr>")
+map("n", "<S-l>", function() require("core.files").cycle(1) end)
+map("n", "<S-h>", function() require("core.files").cycle(-1) end)
 
 -- Indentation
 map("v", "<", "<gv")

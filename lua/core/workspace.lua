@@ -46,6 +46,7 @@ local function paint()
         if vim.w[w].cpp_dialog or vim.w[w].project_review then
             local o=vim.wo[w]
             local group=vim.w[w].cpp_amber and "IdeWarn" or w==active and "IdeTitle" or "IdeQuiet"
+            if vim.w[w].cpp_file_dialog and w==active and not vim.w[w].cpp_amber then group="IdeFileBorder" end
             local hi=o.winhighlight:gsub("FloatBorder:[^,]+","FloatBorder:"..group):gsub("FloatTitle:[^,]+","FloatTitle:"..group)
             if hi~=o.winhighlight then o.winhighlight=hi end
         elseif valid(w) and valid(dock()) then
@@ -64,7 +65,7 @@ local function paint()
             if vim.g.cpp_ascii then
                 bar=bar:gsub("^%%#"..group.."#[> ]?","%%#"..group.."#"..(w==active and ">" or " "))
             end
-            if bar~=o.winbar then o.winbar=bar end
+            if not o.winbar:find("@v:lua.CppFileClick@",1,true) and bar~=o.winbar then o.winbar=bar end
             local parts={}
             for part in o.winhighlight:gmatch("[^,]+") do
                 if not part:match("^WinSeparator:") then parts[#parts+1]=part end
@@ -114,10 +115,6 @@ function M.bottom(height,group)
         if group~="debug" then vim.w.cpp_output=true end
     else vim.cmd("botright "..height.."split") end
 end
-local function navigate(dir)
-    if api.nvim_win_get_config(0).relative~="" then return end
-    vim.cmd("wincmd "..dir)
-end
 function M.close()
     local w=api.nvim_get_current_win()
     if not valid(w) then return end
@@ -142,6 +139,7 @@ end
 
 function M.setup()
     require("core.context").setup()
+    require("core.files").setup()
     local group=api.nvim_create_augroup("CppWorkspace",{clear=true})
     local function on(events,cb) api.nvim_create_autocmd(events,{group=group,callback=cb}) end
     on("ColorScheme",function() vim.schedule(paint) end)
@@ -169,12 +167,9 @@ function M.setup()
         end
         vim.schedule(paint)
     end)
-    for key,dir in pairs({Left="h",Right="l",Up="k",Down="j",q="close"}) do
-        local lhs="<C-"..key..">"
-        local action=dir=="close" and M.close or function() navigate(dir) end
-        vim.keymap.set("n",lhs,action,{silent=true,desc="Workspace "..key})
-        vim.keymap.set("t",lhs,"<C-\\><C-n>"..lhs,{remap=true,silent=true})
-    end
+    require("core.pane_focus").setup(group)
+    vim.keymap.set("n","<C-q>",M.close,{silent=true,desc="Workspace q"})
+    vim.keymap.set("t","<C-q>","<C-\\><C-n><C-q>",{remap=true,silent=true})
     api.nvim_create_user_command("PanelClose",M.close,{force=true})
     vim.keymap.set("n","<leader>bC",M.close,{desc="Hide focused panel"})
 end

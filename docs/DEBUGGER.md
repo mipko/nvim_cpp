@@ -52,7 +52,7 @@ In the inspector, **g** takes an address. Use **Tab**, **Shift+Tab** and **Left/
 - **Ctrl+K** goes older and **Ctrl+J** newer. **[b** and **]b** work when the terminal intercepts those keys. History holds ten recent locations for this session. Revisit does not reorder them. Explicit reinspection moves an entry to newest.
 - **p** pins a symbolic location to its current address or follows the expression again. Raw addresses are always pinned. An out-of-scope expression waits for its matching frame. History and addresses expire with the session.
 - **f** chooses hex with ASCII, binary, signed or unsigned integers, Float32 or Float64. **b** selects target byte order or a labeled override. Typed units start at the beginning of the displayed range. Use **From address** to start at a specific unaligned byte. On a narrow screen switch to hex to see all raw bytes.
-- **r** retries a paused read. **Ctrl+arrows** change panes and **Ctrl+Q** hides the active pane. Resize with normal split commands. On smaller screens Memory can hide the optional right column.
+- **r** retries a paused read. **Alt+Shift+Arrows** change panes and **Ctrl+Q** hides the active pane. Resize with normal split commands. On smaller screens Memory can hide the optional right column.
 
 The **>** marker identifies the anchor row, **:** the selected row, **|** the selected byte and **\*** a change. A changed selected byte shows its star. The anchor highlights a single byte. Nearby memory can include other objects and padding. **??** means unavailable, **.** means nonprintable ASCII. The running snapshot is stale. The viewer never writes memory.
 

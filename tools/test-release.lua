@@ -65,7 +65,7 @@ T.group("release reject foreign database link and postconfigure byte changes",fu
     assert(h.calls==calls and h.logs():find("database unverified"),h.logs())
 end)
 
-T.group("release second tab runtime reuses output without entering old project",function(dir,mock,trace)
+T.group("release switched runtime ignores late callbacks after retirement",function(dir,mock,trace)
     local h=T.work(dir,mock,trace)
     local p=h.root
     local jobs={}
@@ -100,17 +100,20 @@ T.group("release second tab runtime reuses output without entering old project",
         T.write(p.."/"..file,T.read(h.root.."/"..file))
     end
     assert(require("core.project.navigation").open(p))
+    assert(vim.b.cpp_help_title=="Switch Project")
+    for _,k in ipairs({"<Tab>","<CR>"}) do vim.fn.maparg(k,"n",false,true).callback() end
+    assert(vim.fn.getcwd()==p and not api.nvim_tabpage_is_valid(first),h.logs())
     start(2)
     jobs[1].on_exit(77,12)
     vim.wait(25)
-    assert(#api.nvim_tabpage_list_wins(first)==1)
+    assert(not api.nvim_tabpage_is_valid(first) and #api.nvim_tabpage_list_wins(0)==2)
     local function passed()
         for _,w in ipairs(api.nvim_tabpage_list_wins(0)) do
             if vim.wo[w].winbar:find("RUN #2") and vim.wo[w].winbar:find("EXIT 0") then return true end
         end
     end
     assert(passed())
-    vim.cmd.tabclose()
+    assert(vim.fn.getcwd()==p)
 end)
 local installer=uv.cwd().."/install.sh"
 T.group("release installer help dry-run and conflict preserve disposable destinations",function(dir)

@@ -5,6 +5,7 @@ local E=require("core.execution")
 local V=require("core.project.navigation_model")
 local browser=require("core.project.browser")
 local serial,activating=0,false
+local session=require("core.project.session")
 
 function M.warn(msg)
     require("core.project.dialog").notify(tostring(msg),vim.log.levels.WARN,{title="Project navigation"})
@@ -18,9 +19,8 @@ function M.code_window()
     return win
 end
 
-local function ready()
+function M.ready()
     M.code_window()
-    assert(engine.navigation_ready())
     assert(not browser.active() and not require("core.project.dialog").active()
         and not require("core.project.synchronization").preparing(),"Finish the project dialog first")
     for _,w in ipairs(api.nvim_list_wins()) do
@@ -59,7 +59,7 @@ local function lookup(v)
 end
 
 local function enter(v)
-    ready()
+    M.ready()
     local origin=api.nvim_get_current_win()
     local tab=lookup(v)
     local created
@@ -87,7 +87,7 @@ local function enter(v)
             "Workspace could not be bound to the selected project")
         V.summary(actual,ctx)
         if api.nvim_get_current_win()~=origin then require("core.project.ownership").invalidate() end
-        if created then vim.t.cpp_open_root={path=v.root,identity=v.identity} end
+        if not session.active then session.begin(v.root,v.identity) end
         return actual
     end)
     activating=false
@@ -108,15 +108,20 @@ local function selected(path)
     return V.describe(assert(uv.fs_realpath(full),"Project directory unavailable"))
 end
 
-local function open(path)
-    ready()
+local function choose(v,after)
+    return require("core.project.switch").request(v,nil,enter,after)
+end
+
+local function open(path,after)
+    assert(not session.ticket and not session.staging and not activating,"Finish the active project switch first.")
+    M.ready()
     serial=serial+1
-    if path and path~="" then return enter(selected(path)) end
+    if path and path~="" then return choose(selected(path),after) end
     local tag,win,cwd,buf=serial,api.nvim_get_current_win(),vim.fn.getcwd(),api.nvim_get_current_buf()
-    local id=E.identity(cwd)
+    local id,epoch=E.identity(cwd),session.active
     local answered=false
     local function current()
-        return serial==tag and api.nvim_get_current_win()==win and api.nvim_get_current_buf()==buf
+        return serial==tag and epoch==session.active and api.nvim_get_current_win()==win and api.nvim_get_current_buf()==buf
             and vim.fn.getcwd()==cwd and E.identity(cwd)==id
     end
     browser.open({readonly=true,start=cwd,on_cancel=function()
@@ -128,14 +133,14 @@ local function open(path)
         local v=selected(dir)
         if not current() then return M.warn("Expired project selection") end
         serial=serial+1
-        enter(v)
+        choose(v)
     end})
     return true
 end
 
-function M.open(path)
-    local ok,result=pcall(open,path)
-    if ok then return result end
+function M.open(path,after)
+    local ok,result,err=pcall(open,path,after)
+    if ok then return result,err end
     M.warn(result)
     return nil,tostring(result)
 end
@@ -157,11 +162,12 @@ function M.setup()
         require("core.project.counterpart").switch()
     end)
     local group=api.nvim_create_augroup("ProjectNavigation",{clear=true})
+    session.setup(group)
     api.nvim_create_autocmd({"DirChanged","TabLeave","VimLeavePre"},{group=group,callback=function()
         serial=serial+1
     end})
     api.nvim_create_autocmd("TabEnter",{group=group,callback=function()
-        if not activating then
+        if not activating and not session.staging then
             require("core.project.ownership").invalidate()
             engine.navigation_context(E.root(),true)
         end

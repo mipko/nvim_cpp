@@ -75,6 +75,7 @@ function M.root()
     local root=vim.fs.root(vim.fn.getcwd(),"CMakeLists.txt")
     root=root and uv.fs_realpath(root)
     assert(root,"No CMake project at the current location")
+    assert(require("core.project.session").allows(root),"Return to the active project first")
     local opened=vim.t.cpp_open_root
     assert(not opened or opened.path~=vim.fn.getcwd() or root==opened.path,"Opened project root unavailable")
     assert(not opened or opened.path~=root or opened.identity==E.identity(root),"Opened project directory replaced")

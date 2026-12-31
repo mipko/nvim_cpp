@@ -85,6 +85,7 @@ local function edit(d,row,col,size,initial,accept,live,step,options)
     vim.wo[win].winhighlight="Normal:IdeFocus,NormalNC:IdeFocus"
     api.nvim_win_set_cursor(win,{1,#initial})
     vim.b[b].cpp_help_title="Edit field"
+    require("core.pane_focus").shield_field()
     local function finish(ok,delta)
         if d.editor~=win then return end
         d.editor,d.field=nil,nil

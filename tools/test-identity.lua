@@ -9,6 +9,7 @@ local function fixture(dir,mock,trace)
         return T.system(args,opt,cb)
     end)
     function h.boot(device)
+        vim.t.cpp_open_root=nil -- a fresh process has no previous tab identity
         for k in pairs(package.loaded) do if k:match("^core%.") then package.loaded[k]=nil end end
         if device then
             local io=require("core.project.observation_io")
@@ -39,6 +40,10 @@ local function fixture(dir,mock,trace)
             standard=23,compiler="gcc"},options or {})
         assert(not h.form.validate(v))
         h.form.on_submit(v)
+        if vim.b.cpp_help_title=="Switch Project" then
+            for _,k in ipairs({"<Tab>","<CR>"}) do vim.fn.maparg(k,"n",false,true).callback() end
+            assert(vim.fn.getcwd()==h.root,h.logs())
+        end
         h.wait()
     end
     function h.configure(preset,expect)

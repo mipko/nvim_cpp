@@ -100,6 +100,13 @@ function M.activate()
     local engine=require("core.cmake")
     vim.b.cpp_source_root=root
     vim.b.cpp_outside_project=not root
+    -- Switching open documents is not a request to activate a project.
+    local session=require("core.project.session")
+    if M.browsing or session.staging then return end
+    if session.active and not session.allows(root) then
+        vim.b.cpp_outside_project=true
+        return
+    end
     if root then
         local tag=vim.t.cpp_open_root
         if tag and tag.path==root and E.identity(root)~=tag.identity then return end
@@ -109,6 +116,7 @@ function M.activate()
             if tag and tag.path~=root then vim.t.cpp_open_root=nil end
         end
     end
+    if root and M.enabled and not session.active then session.begin(root,E.identity(root)) end
     engine.navigation_context(root,false)
     if root and M.enabled then require("core.project.integration").enter(root) end
     vim.cmd.redrawstatus()

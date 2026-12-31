@@ -78,6 +78,13 @@ local function open_panel()
     return win
 end
 
+function M.detach(tabs)
+    if state.tab and tabs[state.tab] then
+        if valid_buffer() then api.nvim_buf_delete(state.buf,{}) end
+        state.buf,state.tab,state.source,state.view=nil,nil,nil,nil
+    end
+end
+
 function M.toggle()
     if not valid_buffer() or state.tab~=api.nvim_get_current_tabpage() then
         return notify("No analysis available in this tab")

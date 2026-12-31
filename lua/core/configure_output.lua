@@ -185,6 +185,12 @@ local function hide()
         if back then back() end
     end
 end
+function M.detach(root)
+    if viewer.root~=root then return end
+    viewer.back,viewer.a,viewer.root,viewer.rendered=nil,nil,nil,nil
+    if visible() then api.nvim_win_hide(viewer.win) end
+    if viewer.buf and api.nvim_buf_is_valid(viewer.buf) then S.paint(viewer.buf,{}) end
+end
 function M.open(ctx,auto,back,exact)
     local origin=api.nvim_get_current_win()
     local a=exact or M.latest(ctx)
@@ -205,7 +211,9 @@ function M.open(ctx,auto,back,exact)
             if viewer.back then
                 local callback=viewer.back
                 viewer.back=nil
-                vim.schedule(callback)
+                local session=require("core.project.session")
+                local epoch=session.active
+                vim.schedule(function() if epoch==session.active then callback() end end)
             end
         end})
         local function bind(k,fn,desc) vim.keymap.set("n",k,fn,{buffer=b,nowait=true,silent=true,desc=desc}) end

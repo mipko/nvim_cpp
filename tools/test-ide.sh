@@ -56,10 +56,14 @@ run tools/test-operation-coordination.lua || status=1
 run tools/test-state-validation.lua || status=1
 run tools/test-subprojects.lua || status=1
 run tools/test-navigation.lua || status=1
+run tools/test-project-switch.lua || status=1
 run tools/test-tree.lua || status=1
 run tools/test-external-add.lua || status=1
 run tools/test-integration.lua || status=1
 run tools/test-release.lua || status=1
 run tools/test-status.lua || status=1
 run tools/test-preset-manager.lua || status=1
+run tools/test-open-files.lua || status=1
+run tools/test-buffer-mode.lua || status=1
+run tools/test-pane-focus.lua || status=1
 exit "$status"
